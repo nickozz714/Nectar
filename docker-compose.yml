@@ -6,6 +6,12 @@ services:
     image: ${NECTAR_IMAGE:-ghcr.io/nickozz714/nectar:latest}
     build: .
     init: true
+    # Zonder dit blijft de hive liggen na een stroomstoring. Gemeten op
+    # 21-10-2026: de machine kwam terug, caddy stond er (die had het wél), en
+    # de server erachter niet -- dus naar buiten toe leek het alsof HiveMind
+    # niet wilde starten. Docker zet een container die draaide toen de stroom
+    # wegviel op exit 255 en laat hem met policy `no` gewoon staan.
+    restart: unless-stopped
     env_file: .env
     ports:
       - "8642:8000"   # API + MCP
