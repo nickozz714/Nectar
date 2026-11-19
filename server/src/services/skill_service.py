@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+import io
+import posixpath
+import re
+import zipfile
+
 from neo4j import Session
 
 from src.authentication.deps import AuthedAccount
@@ -98,3 +103,90 @@ def put_workflow(
         session, account, "workflow", title, description, files, parent_topics, scope,
         model_name, required_file=None,
     )
+
+
+# --- download: a skill (or a bundle of skills) as a zip in the Claude Code skill layout ---
+
+_CHILD_FOLDERS = {"workflow": "workflows", "process": "processen"}
+
+
+def _slug(text: str, limit: int = 70) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-")
+    return slug[:limit].rstrip("-") or "skill"
+
+
+def _safe_path(path: str) -> str | None:
+    """A stored file path as a safe relative zip path, or None when it would escape."""
+    rel = posixpath.normpath((path or "").replace("\\", "/")).lstrip("/")
+    if not rel or rel == "." or rel.startswith(".."):
+        return None
+    return rel
+
+
+def _as_markdown(node: dict) -> str:
+    return f"# {node.get('title') or ''}\n\n{node.get('content') or ''}\n"
+
+
+def _generated_skill_md(node: dict) -> str:
+    """A skill stored without files (a 'capability') still downloads as a loadable skill."""
+    description = " ".join((node.get("content") or node.get("title") or "").split())
+    return (
+        f"---\nname: {_slug(node.get('title'))}\ndescription: >\n  {description}\n---\n\n"
+        f"# {node.get('title') or ''}\n\n{node.get('content') or ''}\n"
+    )
+
+
+def skill_bundle_entries(session: Session, account: AuthedAccount, uid: str) -> tuple[str, dict[str, str]]:
+    """One skill as {relative path: content}: its own files, plus the workflows, processes
+    and lessons hanging under it in `nectar/`. Returns (folder slug, entries)."""
+    node = graph_repo.get_node(session, account, uid)
+    if node is None or node.get("type") != "skill":
+        raise LookupError("Skill not found or not visible")
+    entries: dict[str, str] = {}
+    for f in graph_repo.node_files(session, account, uid):
+        rel = _safe_path(f["path"])
+        if rel:
+            entries[rel] = f.get("content") or ""
+    if "SKILL.md" not in entries:
+        entries["SKILL.md"] = _generated_skill_md(node)
+    for child in graph_repo.node_children_full(session, account, uid):
+        if child["type"] in ("skill", "topic"):
+            continue
+        folder = _CHILD_FOLDERS.get(child["type"], "lessen")
+        base = f"nectar/{folder}/{_slug(child['title'])}"
+        files = graph_repo.node_files(session, account, child["uid"]) if child["type"] == "workflow" else []
+        written = False
+        for f in files:
+            rel = _safe_path(f["path"])
+            if rel:
+                entries[f"{base}/{rel}"] = f.get("content") or ""
+                written = True
+        if not written:
+            entries[f"{base}.md"] = _as_markdown(child)
+    return _slug(node.get("title")), entries
+
+
+def build_skills_zip(session: Session, account: AuthedAccount, uids: list[str] | None) -> tuple[bytes, str]:
+    """Zip one skill, a selection, or (uids=None) every skill the caller can see. Each skill
+    gets its own folder, ready to drop into `.claude/skills/`. Returns (zip bytes, filename)."""
+    if uids is None:
+        uids = [s["uid"] for s in graph_repo.list_skills(session, account)]
+    uids = list(dict.fromkeys(uids))
+    if not uids:
+        raise LookupError("No skills to download")
+    buffer = io.BytesIO()
+    folders: list[str] = []
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for uid in uids:
+            folder, entries = skill_bundle_entries(session, account, uid)
+            base, n = folder, 2
+            while folder in folders:  # two skills whose titles slug the same
+                folder = f"{base}-{n}"
+                n += 1
+            folders.append(folder)
+            for rel, content in sorted(entries.items()):
+                archive.writestr(f"{folder}/{rel}", content)
+    audit_repo.log(session, account.org_uid, account.uid, "skill_download", uids[0],
+                   {"skills": len(uids)})
+    filename = f"{folders[0]}.zip" if len(folders) == 1 else "nectar-skills.zip"
+    return buffer.getvalue(), filename

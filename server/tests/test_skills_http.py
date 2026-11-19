@@ -78,3 +78,66 @@ def test_put_skill_requires_skill_md(client, graph, account):
     r = client.post("/skills", headers=headers, json={
         "title": "No Manifest", "files": [{"path": "run.py", "content": "print(1)"}]})
     assert r.status_code == 400
+
+
+def _zip_names(response):
+    import io
+    import zipfile
+
+    return zipfile.ZipFile(io.BytesIO(response.content))
+
+
+def test_download_skill_zip_with_children(client, graph, account):
+    from src.repository import graph_repo
+    from src.services import memory_service, skill_service
+
+    admin = account("nick", role="org_admin")
+    files = [{"path": "SKILL.md", "content": "# Demo\nDo the thing."},
+             {"path": "scripts/run.py", "content": "print('hi')"},
+             {"path": "../escape.txt", "content": "nope"}]
+    uid = skill_service.put_skill(graph, admin, "Demo Skill", "A demo", files, [], scope="org")["uid"]
+    wf = skill_service.put_workflow(graph, admin, "Guided Deploy", "steps",
+                                    [{"path": "workflow.md", "content": "1. go"}], [], scope="org")["uid"]
+    proc = memory_service.remember(graph, admin, "process", "Validate the primary key first",
+                                   "count the rows per key before anything else, so duplicates surface early", [])["uid"]
+    graph_repo.link(graph, admin, uid, wf, "contains")
+    graph_repo.link(graph, admin, uid, proc, "contains")
+    headers = {"Authorization": f"Bearer {_token_for(graph, admin)}"}
+
+    r = client.get(f"/skills/{uid}/download", headers=headers)
+    assert r.status_code == 200, r.text
+    assert r.headers["content-type"] == "application/zip"
+    assert 'filename="demo-skill.zip"' in r.headers["content-disposition"]
+    z = _zip_names(r)
+    names = set(z.namelist())
+    assert {"demo-skill/SKILL.md", "demo-skill/scripts/run.py",
+            "demo-skill/nectar/workflows/guided-deploy/workflow.md",
+            "demo-skill/nectar/processen/validate-the-primary-key-first.md"} <= names
+    assert not any("escape" in n for n in names)
+    assert z.read("demo-skill/scripts/run.py").decode() == "print('hi')"
+
+
+def test_download_bundle_and_missing(client, graph, account):
+    from src.services import memory_service, skill_service
+
+    admin = account("nick", role="org_admin")
+    one = [{"path": "SKILL.md", "content": "# One\nfirst skill body"}]
+    two = [{"path": "SKILL.md", "content": "# Two\nsecond and different"}]
+    a = skill_service.put_skill(graph, admin, "Alpha Loader", "loads alpha", one, [], scope="org")["uid"]
+    b = skill_service.put_skill(graph, admin, "Beta Checker", "checks beta", two, [], scope="org")["uid"]
+    mem = memory_service.remember(graph, admin, "memory", "Some memory title here",
+                                  "body content long enough to pass the gate", [])["uid"]
+    headers = {"Authorization": f"Bearer {_token_for(graph, admin)}"}
+
+    everything = client.get("/skills/download", headers=headers)
+    assert everything.status_code == 200
+    assert 'filename="nectar-skills.zip"' in everything.headers["content-disposition"]
+    assert {"alpha-loader/SKILL.md", "beta-checker/SKILL.md"} <= set(_zip_names(everything).namelist())
+
+    picked = client.get(f"/skills/download?uids={b}", headers=headers)
+    assert set(_zip_names(picked).namelist()) == {"beta-checker/SKILL.md"}
+
+    # a memory is not a skill, an unknown uid neither -> 404, also inside a selection
+    assert client.get(f"/skills/{mem}/download", headers=headers).status_code == 404
+    assert client.get(f"/skills/download?uids={a},nope", headers=headers).status_code == 404
+    assert client.get(f"/skills/{a}/download").status_code in (401, 403, 422)

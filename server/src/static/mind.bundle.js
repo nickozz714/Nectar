@@ -86450,14 +86450,20 @@ var BEHEER_RENDER = {
       <div style="color:var(--dim)">download de zip, geef 'm samen met een token aan iemand; claude installeert nectar zelf (recall-hook + mcp)</div>
       <div class="crow" style="margin-top:8px"><a class="abtn amber" href="/install.zip" download>download install-zip</a></div></div>
       <h3>\u2728 skills in de hive (${skills.length})</h3>
-      <div style="color:var(--dim);margin-bottom:8px">in een hive-verbonden claude: vraag "laad skill X", of kopieer het commando</div>
+      <div style="color:var(--dim);margin-bottom:8px">in een hive-verbonden claude: vraag "laad skill X", of kopieer het commando.
+        downloaden geeft een zip met per skill een map (bestanden + gekoppelde workflows, processen en lessen) voor <code>.claude/skills/</code></div>
+      ${skills.length ? `<div class="crow" style="margin-bottom:10px">
+        <span class="abtn amber" id="skDlAll">download alle skills (zip)</span>
+        <span class="abtn" id="skDlSel">download selectie</span>
+        <span class="abtn" id="skSelAll">alles aan/uit</span><span class="ok" id="skDlOut"></span></div>` : ""}
       ${skills.map((sk) => {
       const cmd = `~/.hivemind/scripts/hive-skill-install.sh "${sk.title}"`;
-      return `<div style="margin:8px 0"><b>\u2728 ${esc(sk.title)}</b>
+      return `<div style="margin:8px 0"><label style="cursor:pointer"><input type="checkbox" data-pick="${esc(sk.uid)}" style="margin-right:6px"><b>\u2728 ${esc(sk.title)}</b></label>
           <div style="display:flex;gap:8px;align-items:center"><code style="flex:1;color:var(--dim);font-size:10.5px">${esc(cmd)}</code>
           <span class="abtn" data-view="${esc(sk.uid)}">bekijken</span>
           ${onJump ? `<span class="abtn" data-node="${esc(sk.uid)}">naar node</span>` : ""}
-          <span class="abtn" data-copy="${esc(cmd)}">kopieer</span></div>
+          <span class="abtn" data-copy="${esc(cmd)}">kopieer</span>
+          <span class="abtn amber" data-dl="${esc(sk.uid)}" title="download deze skill als zip">\u2B07 download</span></div>
           <div id="sk-${esc(sk.uid)}"></div></div>`;
     }).join("") || `<div class="empty">nog geen skills in de hive</div>`}`;
     sec.querySelectorAll("[data-copy]").forEach((b2) => b2.onclick = () => {
@@ -86469,6 +86475,47 @@ var BEHEER_RENDER = {
       close();
       onJump?.(b2.dataset.node);
     });
+    const dlOut = sec.querySelector("#skDlOut");
+    const downloadZip = async (path) => {
+      if (dlOut) dlOut.textContent = " bezig\u2026";
+      try {
+        const r2 = await fetch(path, { headers: { Authorization: "Bearer " + TOKEN() } });
+        if (!r2.ok) {
+          let d2 = "";
+          try {
+            d2 = (await r2.json()).detail || "";
+          } catch {
+          }
+          throw new Error(d2 || `HTTP ${r2.status}`);
+        }
+        const name = /filename="([^"]+)"/.exec(r2.headers.get("Content-Disposition") || "")?.[1] || "nectar-skills.zip";
+        const a3 = document.createElement("a");
+        a3.href = URL.createObjectURL(await r2.blob());
+        a3.download = name;
+        a3.click();
+        setTimeout(() => URL.revokeObjectURL(a3.href), 4e3);
+        if (dlOut) dlOut.textContent = " \u2713 " + name;
+      } catch (e2) {
+        if (dlOut) dlOut.textContent = "";
+        alert(e2.message);
+      }
+    };
+    sec.querySelectorAll("[data-dl]").forEach((b2) => b2.onclick = () => downloadZip(`/skills/${b2.dataset.dl}/download`));
+    const picks = () => [...sec.querySelectorAll("[data-pick]")];
+    const allBtn = sec.querySelector("#skDlAll"), selBtn = sec.querySelector("#skDlSel"), togBtn = sec.querySelector("#skSelAll");
+    if (allBtn) allBtn.onclick = () => downloadZip("/skills/download");
+    if (selBtn) selBtn.onclick = () => {
+      const uids = picks().filter((c3) => c3.checked).map((c3) => c3.dataset.pick);
+      if (!uids.length) {
+        alert("Vink eerst de skills aan die je wilt downloaden.");
+        return;
+      }
+      downloadZip("/skills/download?uids=" + uids.join(","));
+    };
+    if (togBtn) togBtn.onclick = () => {
+      const on = !picks().every((c3) => c3.checked);
+      picks().forEach((c3) => c3.checked = on);
+    };
     sec.querySelectorAll("[data-view]").forEach((b2) => b2.onclick = async () => {
       const box = sec.querySelector(`[id="sk-${b2.dataset.view}"]`);
       if (box.dataset.open === "1") {
@@ -87681,6 +87728,7 @@ setInterval(() => {
 var controls3 = Graph.controls();
 controls3.autoRotate = true;
 controls3.autoRotateSpeed = 0.3;
+controls3.zoomSpeed = 5;
 var idleTimer;
 var wake2 = () => {
   controls3.autoRotate = false;

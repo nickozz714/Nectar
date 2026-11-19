@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
 from neo4j import Session
 from pydantic import BaseModel
 
@@ -52,6 +53,38 @@ def put_skill(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+def _zip_response(session: Session, account: AuthedAccount, uids: list[str] | None) -> Response:
+    try:
+        data, filename = skill_service.build_skills_zip(session, account, uids)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    return Response(content=data, media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+@router.get("/download")
+def download_skills(
+    uids: str = "",
+    account: AuthedAccount = Depends(require_account),
+    session: Session = Depends(get_graph),
+):
+    """Download a bundle of skills as one zip, a folder per skill. `uids` is a comma-separated
+    selection; leave it empty for every skill the caller can see."""
+    wanted = [u.strip() for u in uids.split(",") if u.strip()]
+    return _zip_response(session, account, wanted or None)
+
+
+@router.get("/{uid}/download")
+def download_skill(
+    uid: str,
+    account: AuthedAccount = Depends(require_account),
+    session: Session = Depends(get_graph),
+):
+    """Download one skill as a zip: its files plus the workflows, processes and lessons
+    hanging under it (in `nectar/`), ready to unpack into `.claude/skills/`."""
+    return _zip_response(session, account, [uid])
 
 
 @router.get("/{uid}")

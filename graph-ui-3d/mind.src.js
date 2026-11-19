@@ -343,6 +343,9 @@ setInterval(() => {
 const controls = Graph.controls();
 controls.autoRotate = true;
 controls.autoRotateSpeed = 0.3;
+/* Scrollen met twee vingers op een trackpad geeft veel kleine stapjes (een paar pixels per event);
+   met de standaardsnelheid zoomde een hele veeg maar een paar procent en leek zoomen kapot. */
+controls.zoomSpeed = 5;
 let idleTimer;
 const wake = () => {
   controls.autoRotate = false;

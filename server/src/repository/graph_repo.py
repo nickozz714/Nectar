@@ -686,6 +686,22 @@ def node_files(session: Session, account: AuthedAccount, node_uid: str) -> list[
     return [dict(r) for r in result]
 
 
+def node_children_full(session: Session, account: AuthedAccount, node_uid: str) -> list[dict]:
+    """The visible, non-archived children of a node with their type and content — what a
+    skill download needs to bundle the workflows, processes and lessons hanging under it."""
+    result = session.run(
+        f"""
+        MATCH (:Knowledge {{uid: $uid, org_uid: $org_uid}})-[:CONTAINS]->(n:Knowledge)
+        WHERE coalesce(n.archived, false) = false AND {VISIBLE}
+        RETURN n.uid AS uid, n.title AS title, n.type AS type, n.content AS content
+        ORDER BY n.type, n.title
+        """,
+        uid=node_uid,
+        **_acc_params(account),
+    )
+    return [dict(r) for r in result]
+
+
 def homeless_candidates(session: Session, org_uid: str) -> list[dict]:
     """Every non-topic knowledge node with the titles of its topic parents. A node with no
     topic parent (or only generic 'Overig …' buckets) is a tidy candidate: it should be

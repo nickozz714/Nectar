@@ -663,17 +663,47 @@ const BEHEER_RENDER = {
       <div style="color:var(--dim)">download de zip, geef 'm samen met een token aan iemand; claude installeert nectar zelf (recall-hook + mcp)</div>
       <div class="crow" style="margin-top:8px"><a class="abtn amber" href="/install.zip" download>download install-zip</a></div></div>
       <h3>✨ skills in de hive (${skills.length})</h3>
-      <div style="color:var(--dim);margin-bottom:8px">in een hive-verbonden claude: vraag "laad skill X", of kopieer het commando</div>
+      <div style="color:var(--dim);margin-bottom:8px">in een hive-verbonden claude: vraag "laad skill X", of kopieer het commando.
+        downloaden geeft een zip met per skill een map (bestanden + gekoppelde workflows, processen en lessen) voor <code>.claude/skills/</code></div>
+      ${skills.length ? `<div class="crow" style="margin-bottom:10px">
+        <span class="abtn amber" id="skDlAll">download alle skills (zip)</span>
+        <span class="abtn" id="skDlSel">download selectie</span>
+        <span class="abtn" id="skSelAll">alles aan/uit</span><span class="ok" id="skDlOut"></span></div>` : ""}
       ${skills.map(sk => { const cmd = `~/.hivemind/scripts/hive-skill-install.sh "${sk.title}"`;
-        return `<div style="margin:8px 0"><b>✨ ${esc(sk.title)}</b>
+        return `<div style="margin:8px 0"><label style="cursor:pointer"><input type="checkbox" data-pick="${esc(sk.uid)}" style="margin-right:6px"><b>✨ ${esc(sk.title)}</b></label>
           <div style="display:flex;gap:8px;align-items:center"><code style="flex:1;color:var(--dim);font-size:10.5px">${esc(cmd)}</code>
           <span class="abtn" data-view="${esc(sk.uid)}">bekijken</span>
           ${onJump ? `<span class="abtn" data-node="${esc(sk.uid)}">naar node</span>` : ""}
-          <span class="abtn" data-copy="${esc(cmd)}">kopieer</span></div>
+          <span class="abtn" data-copy="${esc(cmd)}">kopieer</span>
+          <span class="abtn amber" data-dl="${esc(sk.uid)}" title="download deze skill als zip">⬇ download</span></div>
           <div id="sk-${esc(sk.uid)}"></div></div>`; }).join("") || `<div class="empty">nog geen skills in de hive</div>`}`;
     sec.querySelectorAll("[data-copy]").forEach(b => b.onclick = () => {
       navigator.clipboard?.writeText(b.dataset.copy); b.textContent = "✓"; setTimeout(() => b.textContent = "kopieer", 1200); });
     sec.querySelectorAll("[data-node]").forEach(b => b.onclick = () => { close(); onJump?.(b.dataset.node); });
+    /* downloaden = een zip van de server; de bestandsnaam komt uit Content-Disposition */
+    const dlOut = sec.querySelector("#skDlOut");
+    const downloadZip = async path => {
+      if (dlOut) dlOut.textContent = " bezig…";
+      try {
+        const r = await fetch(path, { headers: { Authorization: "Bearer " + TOKEN() } });
+        if (!r.ok) { let d = ""; try { d = (await r.json()).detail || ""; } catch {} throw new Error(d || `HTTP ${r.status}`); }
+        const name = /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") || "")?.[1] || "nectar-skills.zip";
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(await r.blob()); a.download = name; a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+        if (dlOut) dlOut.textContent = " ✓ " + name;
+      } catch (e) { if (dlOut) dlOut.textContent = ""; alert(e.message); }
+    };
+    sec.querySelectorAll("[data-dl]").forEach(b => b.onclick = () => downloadZip(`/skills/${b.dataset.dl}/download`));
+    const picks = () => [...sec.querySelectorAll("[data-pick]")];
+    const allBtn = sec.querySelector("#skDlAll"), selBtn = sec.querySelector("#skDlSel"), togBtn = sec.querySelector("#skSelAll");
+    if (allBtn) allBtn.onclick = () => downloadZip("/skills/download");
+    if (selBtn) selBtn.onclick = () => {
+      const uids = picks().filter(c => c.checked).map(c => c.dataset.pick);
+      if (!uids.length) { alert("Vink eerst de skills aan die je wilt downloaden."); return; }
+      downloadZip("/skills/download?uids=" + uids.join(","));
+    };
+    if (togBtn) togBtn.onclick = () => { const on = !picks().every(c => c.checked); picks().forEach(c => c.checked = on); };
     /* bekijken = de bestanden van de skill uitklappen, zoals in de legacy-GUI */
     sec.querySelectorAll("[data-view]").forEach(b => b.onclick = async () => {
       const box = sec.querySelector(`[id="sk-${b.dataset.view}"]`);
