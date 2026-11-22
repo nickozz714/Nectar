@@ -100,3 +100,29 @@ def test_standing_instructions_in_full_once_per_session(graph, account, monkeypa
     # another session starts fresh; a caller without a session id always gets the full text
     assert "UNIEKE-INSTRUCTIETEKST" in ctx("s2")
     assert all("UNIEKE-INSTRUCTIETEKST" in ctx("") for _ in range(3))
+
+
+def test_scheduler_prunes_each_org_once_per_interval(graph, account):
+    from src.components import scheduler
+    acc = account("nick", role="org_admin")
+    r = _mem(graph, acc, "Registerstand Theta pijplijn van deze week",
+             "Stand van het Theta register: twee open meldingen in de pijplijn deze week.",
+             valid_until="30d")
+    graph_repo.set_valid_until(graph, acc.org_uid, r["uid"], int(time.time() * 1000) - 1000)
+
+    first = scheduler.run_due_once()
+    mine = [x for x in first if x["org_uid"] == acc.org_uid]
+    assert mine and mine[0]["expired"] == 1
+    assert graph.run("MATCH (n:Knowledge {uid:$u}) RETURN n.archived AS a", u=r["uid"]).single()["a"] is True
+    # the audit trail shows the scheduler did it, not an account
+    row = graph.run(
+        "MATCH (e:Audit {action:'prune_scan', org_uid:$o}) "
+        "OPTIONAL MATCH (a:Account)-[:DID]->(e) RETURN e.detail AS d, a.uid AS acc", o=acc.org_uid).single()
+    assert row["acc"] is None and '"by": "scheduler"' in row["d"]
+
+    # same day: nothing is due, so nothing runs again
+    assert [x for x in scheduler.run_due_once() if x["org_uid"] == acc.org_uid] == []
+
+    # a day later it is due again
+    graph.run("MATCH (o:Org {uid:$o}) SET o.last_prune = timestamp() - 25*3600*1000", o=acc.org_uid)
+    assert [x for x in scheduler.run_due_once() if x["org_uid"] == acc.org_uid]

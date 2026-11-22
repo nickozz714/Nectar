@@ -41,8 +41,12 @@ async def lifespan(app: FastAPI):
         seed_service.seed_all(session)
     warmup()
     reranker.warmup()   # best-effort; degrades to no-rerank if the model can't load
+    from src.components import scheduler
+    housekeeping = scheduler.start()   # daily prune, inside the server (no external cron)
     async with mcp_app.lifespan(app):
         yield
+    if housekeeping is not None:
+        housekeeping.cancel()
     close_driver()
 
 

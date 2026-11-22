@@ -89,6 +89,10 @@ class Settings(BaseSettings):
     # Prune scan: research output (tag 'world-knowledge') that nobody ever recalled within
     # this many days is archived (reversible) — general reference the models already know.
     WORLD_KNOWLEDGE_UNUSED_DAYS: int = 60
+    # The prune scan also runs by itself inside the server: once per PRUNE_INTERVAL_HOURS per
+    # org (the moment of the last run is kept on the org, so restarts neither skip nor repeat it).
+    PRUNE_AUTO_ENABLED: bool = True
+    PRUNE_INTERVAL_HOURS: int = 24
     # Recall hook: the standing instructions are injected in full on a session's first prompt
     # and then only every N-th prompt (a one-line reminder in between). Re-sending keeps them
     # alive across context compaction without paying ~3k tokens on every single prompt.

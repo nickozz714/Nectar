@@ -86170,7 +86170,7 @@ var BEHEER_RENDER = {
     const scans = [
       ["tidy-scan", "\u{1F5C2}\uFE0F opruimen", "losse kennis zonder topic krijgt het dichtstbijzijnde topic voorgesteld (Pollinate)"],
       ["staleness-scan", "\u23F3 staleness", "oude maar veelgebruikte kennis krijgt een 'klopt dit nog?'-review"],
-      ["prune-scan", "\u{1F9F9} verlopen & ongebruikt", "archiveert kennis voorbij haar einddatum en opgezochte algemene kennis die nooit is opgehaald (terug te zetten)"],
+      ["prune-scan", "\u{1F9F9} verlopen & ongebruikt", "archiveert kennis voorbij haar einddatum en opgezochte algemene kennis die nooit is opgehaald (terug te zetten). Draait ook elke dag vanzelf in de server; deze knop is voor tussendoor"],
       ["topic-summaries", "\u{1F4DD} topic-samenvattingen", "werk per topic de samenvatting bij zodat elk topic toont wat het bevat"],
       ["pagerank-scan", "\u{1F578}\uFE0F pagerank", "herbereken structureel belang: goed-verbonden kennis komt hoger in recall"],
       ["linkpred-scan", "\u{1F517} link-predictie", "stel RELATES-koppelingen voor tussen waarschijnlijk-gerelateerde memories"],

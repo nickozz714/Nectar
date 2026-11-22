@@ -265,12 +265,18 @@ def set_valid_until(session: Session, account: AuthedAccount, uid: str, valid_un
 
 
 def prune_scan(session: Session, account: AuthedAccount) -> dict:
+    """Run the prune now, by hand (the server also runs it daily by itself). Maintainer."""
+    assert_role(account, "maintainer", "Running the prune scan")
+    return prune_org(session, account.org_uid, actor_uid=account.uid)
+
+
+def prune_org(session: Session, org_uid: str, actor_uid: str | None = None) -> dict:
     """Archive what has provably run its course — reversible (archived, never deleted):
     1. knowledge past its own end date (valid_until), set by its author;
     2. research output (tag 'world-knowledge') that was never recalled in
        WORLD_KNOWLEDGE_UNUSED_DAYS days — general reference nobody needed.
-    Everything else is left alone: judging content is the swarm's job. Maintainer."""
-    assert_role(account, "maintainer", "Running the prune scan")
+    Everything else is left alone: judging content is the swarm's job. `actor_uid` is None
+    when the in-server scheduler runs it. Stamps the org so the scheduler knows when it ran."""
     from src.components.config import get_settings
     s = get_settings()
     expired = session.run(
@@ -280,7 +286,7 @@ def prune_scan(session: Session, account: AuthedAccount) -> dict:
           AND n.valid_until IS NOT NULL AND n.valid_until < timestamp()
         SET n.archived = true, n.archived_reason = 'expired', n.archived_at = timestamp()
         RETURN n.uid AS uid, n.title AS title
-        """, o=account.org_uid).data()
+        """, o=org_uid).data()
     unused = session.run(
         """
         MATCH (n:Knowledge {org_uid: $o})
@@ -290,11 +296,29 @@ def prune_scan(session: Session, account: AuthedAccount) -> dict:
           AND (timestamp() - n.created) > $ms
         SET n.archived = true, n.archived_reason = 'unused-world-knowledge', n.archived_at = timestamp()
         RETURN n.uid AS uid, n.title AS title
-        """, o=account.org_uid, ms=s.WORLD_KNOWLEDGE_UNUSED_DAYS * 86_400_000).data()
-    audit_repo.log(session, account.org_uid, account.uid, "prune_scan", account.org_uid,
-                   {"expired": [n["uid"] for n in expired], "unused": [n["uid"] for n in unused]})
+        """, o=org_uid, ms=s.WORLD_KNOWLEDGE_UNUSED_DAYS * 86_400_000).data()
+    session.run("MATCH (o:Org {uid: $o}) SET o.last_prune = timestamp()", o=org_uid)
+    audit_repo.log(session, org_uid, actor_uid, "prune_scan", org_uid,
+                   {"by": "account" if actor_uid else "scheduler",
+                    "expired": [n["uid"] for n in expired], "unused": [n["uid"] for n in unused]})
     return {"expired": len(expired), "unused_world_knowledge": len(unused),
             "archived": [n["title"] for n in expired + unused][:50]}
+
+
+def prune_due_orgs(session: Session) -> list[dict]:
+    """Scheduler entry point: prune every org whose last run is at least PRUNE_INTERVAL_HOURS
+    ago (or that never ran). Returns one result per org it actually pruned."""
+    from src.components.config import get_settings
+    interval_ms = max(1, get_settings().PRUNE_INTERVAL_HOURS) * 3_600_000
+    due = session.run(
+        "MATCH (o:Org) WHERE timestamp() - coalesce(o.last_prune, 0) >= $ms RETURN o.uid AS uid",
+        ms=interval_ms).data()
+    out = []
+    for org in due:
+        res = prune_org(session, org["uid"])
+        out.append({"org_uid": org["uid"], "expired": res["expired"],
+                    "unused_world_knowledge": res["unused_world_knowledge"]})
+    return out
 
 
 def build_topic_summaries(session: Session, account: AuthedAccount) -> dict:

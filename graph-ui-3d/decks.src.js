@@ -477,7 +477,7 @@ const BEHEER_RENDER = {
   async onderhoud(sec) {
     const scans = [["tidy-scan", "🗂️ opruimen", "losse kennis zonder topic krijgt het dichtstbijzijnde topic voorgesteld (Pollinate)"],
       ["staleness-scan", "⏳ staleness", "oude maar veelgebruikte kennis krijgt een 'klopt dit nog?'-review"],
-      ["prune-scan", "🧹 verlopen & ongebruikt", "archiveert kennis voorbij haar einddatum en opgezochte algemene kennis die nooit is opgehaald (terug te zetten)"],
+      ["prune-scan", "🧹 verlopen & ongebruikt", "archiveert kennis voorbij haar einddatum en opgezochte algemene kennis die nooit is opgehaald (terug te zetten). Draait ook elke dag vanzelf in de server; deze knop is voor tussendoor"],
       ["topic-summaries", "📝 topic-samenvattingen", "werk per topic de samenvatting bij zodat elk topic toont wat het bevat"],
       ["pagerank-scan", "🕸️ pagerank", "herbereken structureel belang: goed-verbonden kennis komt hoger in recall"],
       ["linkpred-scan", "🔗 link-predictie", "stel RELATES-koppelingen voor tussen waarschijnlijk-gerelateerde memories"],
