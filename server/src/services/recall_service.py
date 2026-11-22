@@ -1,10 +1,37 @@
 from __future__ import annotations
 
+import time
+
 from neo4j import Session
 
 from src.authentication.deps import AuthedAccount
 from src.repository import focus_repo, governance_repo, graph_repo
+from src.components.config import get_settings
 from src.services import governance_service, search_service
+
+# How many prompts each client session has had its recall composed for: (account, session) ->
+# (count, last seen). In-process on purpose — losing it on a restart only means the standing
+# instructions are sent in full once more.
+_session_prompts: dict[tuple[str, str], tuple[int, float]] = {}
+_SESSION_TTL_S = 12 * 3600
+
+
+def _full_instructions_due(account_uid: str, session_id: str) -> bool:
+    """True when this prompt should carry the standing instructions in full: always without a
+    session id (on-demand MCP callers), on a session's first prompt, and then every
+    RECALL_SYSTEM_EVERY-th prompt so they survive context compaction."""
+    if not session_id:
+        return True
+    every = max(1, get_settings().RECALL_SYSTEM_EVERY)
+    now = time.time()
+    if len(_session_prompts) > 5000:
+        for key in [k for k, (_, seen) in _session_prompts.items() if now - seen > _SESSION_TTL_S]:
+            _session_prompts.pop(key, None)
+    count, seen = _session_prompts.get((account_uid, session_id), (0, 0.0))
+    if now - seen > _SESSION_TTL_S:
+        count = 0
+    _session_prompts[(account_uid, session_id)] = (count + 1, now)
+    return count % every == 0
 
 
 def recall(
@@ -63,8 +90,15 @@ def recall(
     if token:
         focus_repo.prune_stale(session, account)
     if system:
-        parts.append("## Nectar — vaste instructies (altijd van toepassing)\n"
-                     + search_service.render_system(system))
+        if _full_instructions_due(account.uid, session_id):
+            parts.append("## Nectar — vaste instructies (altijd van toepassing)\n"
+                         + search_service.render_system(system))
+        else:
+            titles = "; ".join(f"'{n.get('title')}'" for n in system)
+            parts.append(
+                "_Nectar — de vaste instructies gelden onverkort ("
+                + titles + "); ze stonden eerder in deze sessie voluit in de context. Niet meer "
+                "in beeld (bv. na een samenvatting)? Haal ze op met `hive_recall`._")
     if results:
         parts.append("## Nectar recall\n" + search_service.render_results(results))
     pollen = governance_service.pick_contextual_pollen(session, account, query)

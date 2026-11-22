@@ -64,8 +64,14 @@ COGNITION_TRIGGER_TYPES = ("memory", "learning", "decision")
 COGNITION_SUPPRESS_TAG = "world-knowledge"
 
 COGNITION_INSTRUCTION = (
-    "Research the concepts in this memory that the hive does not know yet. Extract the named "
-    "entities (organisations, products, systems, acronyms). For each: hive_search first — if "
+    "Research the concepts in this memory that the hive does not know yet AND that a capable "
+    "model would not already know. Extract the named entities (organisations, products, "
+    "systems, acronyms). SKIP general knowledge — common protocols, standards, programming "
+    "languages, well-known libraries and products (CORS, JWT, IBAN, HTTP status codes, Docker, "
+    "Pillow …): writing those down only adds noise. Worth an entry: things specific to this "
+    "organisation's customers, their sector, niche vendors and systems, local regulations, or "
+    "behaviour that is recent, obscure or commonly got wrong. When in doubt, write nothing. "
+    "For each remaining concept: hive_search first — if "
     "the hive already knows it, at most hive_relate it to this memory. If unknown: look it up "
     "on the web and write ONE compact glossary entry (type='glossary', 2-5 sentences, source "
     "URLs, tags=['world-knowledge'], same scope as this memory) via hive_remember, then "
@@ -140,6 +146,28 @@ def link_topics(
     return linked, notes
 
 
+def parse_valid_until(value: str) -> int | None:
+    """'YYYY-MM-DD' (valid through the end of that day, UTC) or '<n>d' (n days from now)
+    -> epoch ms. Empty -> None. Anything else, or a moment in the past, is rejected."""
+    value = (value or "").strip().lower()
+    if not value:
+        return None
+    now = time.time()
+    if re.fullmatch(r"\d{1,4}d", value):
+        days = int(value[:-1])
+        if days < 1:
+            raise ValueError("valid_until must be at least 1 day ahead")
+        return int((now + days * 86_400) * 1000)
+    try:
+        import calendar
+        ts = calendar.timegm(time.strptime(value, "%Y-%m-%d")) + 86_400
+    except ValueError:
+        raise ValueError("valid_until must be 'YYYY-MM-DD' or a number of days like '30d'")
+    if ts <= now:
+        raise ValueError("valid_until lies in the past")
+    return int(ts * 1000)
+
+
 def remember(
     session: Session,
     account: AuthedAccount,
@@ -152,6 +180,7 @@ def remember(
     force: bool = False,
     tags: list[str] | None = None,
     parent_node: str = "",
+    valid_until: str = "",
 ) -> dict:
     """Direct write through the write-gate: quality checks + PII filter + dedup.
     Hard duplicates are rejected; grey-zone lookalikes are created but flagged as a
@@ -183,6 +212,7 @@ def remember(
             "can apply it cold. Add the what, the why and the how."
         )
     assert_no_pii(f"{title}\n{content}")
+    valid_until_ms = parse_valid_until(valid_until)
 
     embedding = embed(f"{title}\n{content}")
     grey_zone_of: dict | None = None
@@ -243,6 +273,10 @@ def remember(
             "an op-route think-Pollen was filed for the swarm to reconcile"
         )
 
+    if valid_until_ms is not None:
+        graph_repo.set_valid_until(session, account.org_uid, node["uid"], valid_until_ms)
+        notes.append("valid until " + time.strftime("%Y-%m-%d", time.gmtime(valid_until_ms / 1000 - 1))
+                     + " — after that it leaves recall and is archived by the prune scan")
     if force:
         notes.append("created with force — dedup check skipped")
     if tags:

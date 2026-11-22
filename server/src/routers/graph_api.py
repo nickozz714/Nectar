@@ -102,6 +102,7 @@ class RememberBody(BaseModel):
     scope: str = "team"
     parent_node: str = ""
     force: bool = False
+    valid_until: str = ""   # 'YYYY-MM-DD' or '30d' — end date for time-bound knowledge
 
 
 @router.post("/remember")
@@ -114,7 +115,7 @@ def remember(
     try:
         return memory_service.remember(
             session, account, body.type, body.title, body.content, body.parent_topics,
-            body.scope, "gui", body.force, body.tags, body.parent_node,
+            body.scope, "gui", body.force, body.tags, body.parent_node, body.valid_until,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -500,6 +501,37 @@ def staleness_scan(
     """Surface stale-but-relied-upon knowledge as review Pollen ('still correct?'). Maintainer."""
     try:
         return curation_service.staleness_scan(session, account)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/prune-scan")
+def prune_scan(
+    account: AuthedAccount = Depends(require_account),
+    session: Session = Depends(get_graph),
+):
+    """Archive (reversibly) knowledge past its end date and research output nobody ever
+    recalled. Maintainer."""
+    try:
+        return curation_service.prune_scan(session, account)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+class ValidUntilBody(BaseModel):
+    valid_until: str = ""   # 'YYYY-MM-DD' or '30d'; empty clears the end date
+
+
+@router.post("/node/{uid}/valid-until")
+def set_valid_until(
+    uid: str,
+    body: ValidUntilBody,
+    account: AuthedAccount = Depends(require_account),
+    session: Session = Depends(get_graph),
+):
+    """Give existing knowledge an end date (or clear it). Maintainer."""
+    try:
+        return curation_service.set_valid_until(session, account, uid, body.valid_until)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 

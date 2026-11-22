@@ -86,6 +86,13 @@ class Settings(BaseSettings):
     # STALE_REVIEW_DAYS days is surfaced as a review Pollen ("is this still correct?").
     STALE_REVIEW_DAYS: int = 120
     STALE_MIN_USE: int = 3
+    # Prune scan: research output (tag 'world-knowledge') that nobody ever recalled within
+    # this many days is archived (reversible) — general reference the models already know.
+    WORLD_KNOWLEDGE_UNUSED_DAYS: int = 60
+    # Recall hook: the standing instructions are injected in full on a session's first prompt
+    # and then only every N-th prompt (a one-line reminder in between). Re-sending keeps them
+    # alive across context compaction without paying ~3k tokens on every single prompt.
+    RECALL_SYSTEM_EVERY: int = 20
     # Multi-hop retrieval: expand the top MULTIHOP_ANCHORS hits with their 1-hop neighbours,
     # which enter ranking at MULTIHOP_BASE (demoted vs direct hits).
     MULTIHOP_ANCHORS: int = 5
@@ -158,7 +165,7 @@ class Settings(BaseSettings):
     # Off by default per org (Org.cognition_enabled) — web search + tokens cost real money.
     # These knobs bound one org's curiosity: memories per job, follow-up rounds
     # (bounded by construction, not by model obedience), and jobs per rolling 24h.
-    COGNITION_MAX_NEW_MEMORIES: int = 5
+    COGNITION_MAX_NEW_MEMORIES: int = 3
     COGNITION_MAX_DEPTH: int = 2
     COGNITION_DAILY_CAP: int = 20
 

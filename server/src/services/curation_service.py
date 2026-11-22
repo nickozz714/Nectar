@@ -253,6 +253,50 @@ def staleness_scan(session: Session, account: AuthedAccount) -> dict:
     return {"stale": len(rows), "opened": len(opened), "chores": opened}
 
 
+def set_valid_until(session: Session, account: AuthedAccount, uid: str, valid_until: str) -> dict:
+    """Give existing knowledge an end date, or clear it with an empty value. Maintainer."""
+    assert_role(account, "maintainer", "Setting an end date")
+    from src.services import memory_service
+    ms = memory_service.parse_valid_until(valid_until)
+    if not graph_repo.set_valid_until(session, account.org_uid, uid, ms):
+        raise ValueError("node not found")
+    audit_repo.log(session, account.org_uid, account.uid, "valid_until", uid, {"valid_until": ms})
+    return {"uid": uid, "valid_until": ms}
+
+
+def prune_scan(session: Session, account: AuthedAccount) -> dict:
+    """Archive what has provably run its course — reversible (archived, never deleted):
+    1. knowledge past its own end date (valid_until), set by its author;
+    2. research output (tag 'world-knowledge') that was never recalled in
+       WORLD_KNOWLEDGE_UNUSED_DAYS days — general reference nobody needed.
+    Everything else is left alone: judging content is the swarm's job. Maintainer."""
+    assert_role(account, "maintainer", "Running the prune scan")
+    from src.components.config import get_settings
+    s = get_settings()
+    expired = session.run(
+        """
+        MATCH (n:Knowledge {org_uid: $o})
+        WHERE coalesce(n.archived, false) = false AND coalesce(n.system, false) = false
+          AND n.valid_until IS NOT NULL AND n.valid_until < timestamp()
+        SET n.archived = true, n.archived_reason = 'expired', n.archived_at = timestamp()
+        RETURN n.uid AS uid, n.title AS title
+        """, o=account.org_uid).data()
+    unused = session.run(
+        """
+        MATCH (n:Knowledge {org_uid: $o})
+        WHERE coalesce(n.archived, false) = false AND coalesce(n.system, false) = false
+          AND n.type = 'glossary' AND 'world-knowledge' IN coalesce(n.tags, [])
+          AND coalesce(n.use_count, 0) = 0
+          AND (timestamp() - n.created) > $ms
+        SET n.archived = true, n.archived_reason = 'unused-world-knowledge', n.archived_at = timestamp()
+        RETURN n.uid AS uid, n.title AS title
+        """, o=account.org_uid, ms=s.WORLD_KNOWLEDGE_UNUSED_DAYS * 86_400_000).data()
+    audit_repo.log(session, account.org_uid, account.uid, "prune_scan", account.org_uid,
+                   {"expired": [n["uid"] for n in expired], "unused": [n["uid"] for n in unused]})
+    return {"expired": len(expired), "unused_world_knowledge": len(unused),
+            "archived": [n["title"] for n in expired + unused][:50]}
+
+
 def build_topic_summaries(session: Session, account: AuthedAccount) -> dict:
     """Deterministic topic summaries: for each topic, a digest of what it holds (counts by type +
     key titles) stored on the topic so it answers 'what's in here?' and is itself retrievable.

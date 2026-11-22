@@ -395,7 +395,7 @@ const HIST_LABELS = { remember: "onthouden", create_topic: "topic aangemaakt", m
   lifecycle: "levensfase gewijzigd", set_importance: "belang aangepast", set_decay: "verval aangepast",
   reclassify_sensitivity: "gevoeligheid herbeoordeeld", pagerank_scan: "pagerank herberekend",
   contradiction_scan: "tegenspraak-scan", linkpred_scan: "link-predictie", tidy_scan: "opruim-scan",
-  staleness_scan: "staleness-scan", relate: "gekoppeld", unlink: "koppeling verwijderd",
+  staleness_scan: "staleness-scan", prune_scan: "opruimen verlopen/ongebruikt", valid_until: "einddatum gezet", relate: "gekoppeld", unlink: "koppeling verwijderd",
   reembed: "opnieuw ge-embed", train_ranker: "ranker getraind", feedback: "feedback gegeven",
   invite_revoke: "uitnodiging ingetrokken", token_rotate: "token geroteerd", token_revoke: "token ingetrokken",
   create_account: "account aangemaakt", create_token: "token aangemaakt",
@@ -477,6 +477,7 @@ const BEHEER_RENDER = {
   async onderhoud(sec) {
     const scans = [["tidy-scan", "🗂️ opruimen", "losse kennis zonder topic krijgt het dichtstbijzijnde topic voorgesteld (Pollinate)"],
       ["staleness-scan", "⏳ staleness", "oude maar veelgebruikte kennis krijgt een 'klopt dit nog?'-review"],
+      ["prune-scan", "🧹 verlopen & ongebruikt", "archiveert kennis voorbij haar einddatum en opgezochte algemene kennis die nooit is opgehaald (terug te zetten)"],
       ["topic-summaries", "📝 topic-samenvattingen", "werk per topic de samenvatting bij zodat elk topic toont wat het bevat"],
       ["pagerank-scan", "🕸️ pagerank", "herbereken structureel belang: goed-verbonden kennis komt hoger in recall"],
       ["linkpred-scan", "🔗 link-predictie", "stel RELATES-koppelingen voor tussen waarschijnlijk-gerelateerde memories"],

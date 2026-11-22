@@ -252,6 +252,7 @@ def hive_remember(
     force: bool = False,
     tags: list[str] | None = None,
     parent_node: str = "",
+    valid_until: str = "",
 ) -> dict:
     """Write reusable knowledge into the hive. type: memory | process | workflow |
     convention | decision | glossary | learning (for file-backed skills/workflows use skill_put /
@@ -264,11 +265,15 @@ def hive_remember(
     lookalikes are created but flagged as a dedup chore for the swarm. Pass model_name
     (your model id) for provenance. Only store knowledge that is reusable for the
     organization — no session noise. `tags` are short labels that also count in search.
-    `parent_node` (a node uid) hangs this node as a CONTAINS child of that memory/skill/workflow."""
+    `parent_node` (a node uid) hangs this node as a CONTAINS child of that memory/skill/workflow.
+    `valid_until` ('YYYY-MM-DD' or e.g. '30d') gives time-bound knowledge an end date: use it for
+    anything that describes a STATE rather than a lasting fact — status notes, register/incident
+    updates, 'pending' or 'resume here' notes. After that date it leaves recall and is archived.
+    When such a note replaces an earlier one in the same series, hive_supersede the old one too."""
     with _authed() as (session, account):
         return memory_service.remember(
             session, account, type, title, content, parent_topics, scope, model_name, force,
-            tags, parent_node
+            tags, parent_node, valid_until
         )
 
 

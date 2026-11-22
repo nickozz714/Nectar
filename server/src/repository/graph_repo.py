@@ -444,6 +444,16 @@ def detach_topic_parents(session: Session, org_uid: str, node_uid: str) -> int:
     return record["removed"] if record else 0
 
 
+def set_valid_until(session: Session, org_uid: str, uid: str, valid_until_ms: int | None) -> bool:
+    """Give a node an end date (epoch ms; None clears it). Past that moment it no longer
+    surfaces in search/recall and the prune scan archives it."""
+    record = session.run(
+        "MATCH (n:Knowledge {uid: $uid, org_uid: $org_uid}) SET n.valid_until = $v RETURN n.uid AS uid",
+        uid=uid, org_uid=org_uid, v=valid_until_ms,
+    ).single()
+    return record is not None
+
+
 def archive_node(session: Session, uid: str) -> bool:
     record = session.run(
         "MATCH (n:Knowledge {uid: $uid}) SET n.archived = true RETURN n.uid AS uid", uid=uid

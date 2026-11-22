@@ -161,6 +161,10 @@ def search(
     candidates = _rerank(query, candidates)
 
     now_ms = time.time() * 1000
+    # Temporal validity: knowledge past its end date (status notes, register updates) is
+    # obsolete by its author's own say-so — never serve it, whatever its similarity.
+    candidates = [(n, s) for n, s in candidates
+                  if not n.get("valid_until") or n["valid_until"] > now_ms]
     qlow = query.lower()
     want_tags = {t.strip().lower() for t in (tags or []) if t.strip()}
     # Ranking is a dot product of a fixed feature vector with weights. The weights are the
