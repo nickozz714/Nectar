@@ -26,3 +26,14 @@ def test_pick_contextual_pollen_matches_query(graph, account):
 def test_pick_contextual_pollen_none_when_empty(graph, account):
     acc = account("nick", role="org_admin")
     assert governance_service.pick_contextual_pollen(graph, acc, "wat dan ook") is None
+
+
+def test_render_pollen_carries_its_own_how_to():
+    """How to handle a Pollen travels WITH it, so the standing instructions can stay short."""
+    base = {"uid": "p1", "node_title": "Iets", "payload": "{}"}
+    op = governance_service.render_pollen({**base, "type": "op_route"})
+    assert "merged_title" in op and "REPLACE" in op and 'hive_claim("p1")' in op
+    cog = governance_service.render_pollen({**base, "type": "cognition"})
+    assert "world-knowledge" in cog and "hive_release" in cog
+    con = governance_service.render_pollen({**base, "type": "contradiction_check"})
+    assert "outdated=" in con

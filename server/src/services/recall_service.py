@@ -42,6 +42,7 @@ def recall(
     project: str = "",
     limit: int = 8,
     session_id: str = "",
+    instructions: str = "auto",
 ) -> dict:
     """Compose the full recall context for a task — the same block the Claude Code hook injects
     automatically, now shared so ANY MCP client can pull it on demand via the hive_recall tool:
@@ -90,7 +91,13 @@ def recall(
     if token:
         focus_repo.prune_stale(session, account)
     if system:
-        if _full_instructions_due(account.uid, session_id):
+        # auto: voluit bij de eerste prompt van een sessie en elke RECALL_SYSTEM_EVERY-ste, anders
+        # een herinnering (een client die de context in zijn GESPREK bewaart, zoals de hook van
+        # Claude Code). vol: altijd voluit (een client die de context elke beurt opnieuw
+        # opbouwt, zoals LabX). geen: weglaten (de client houdt ze zelf bij).
+        if instructions == "geen":
+            pass
+        elif instructions == "vol" or _full_instructions_due(account.uid, session_id):
             parts.append("## Nectar — vaste instructies (altijd van toepassing)\n"
                          + search_service.render_system(system))
         else:

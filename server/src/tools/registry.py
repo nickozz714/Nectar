@@ -74,7 +74,7 @@ def _session(explicit: str = "") -> str:
 
 @mcp.tool
 def hive_recall(query: str, anchors: list[str] | None = None, limit: int = 8,
-                session: str = "") -> str:
+                session: str = "", instructions: str = "auto") -> str:
     """Load the organization's relevant knowledge for your CURRENT task — the same context the
     Claude Code hook injects automatically, so ANY MCP client (Cursor, Cline, Windsurf, your own
     agent, …) can tap the shared brain the same way. Returns the active focus, the standing
@@ -84,11 +84,17 @@ def hive_recall(query: str, anchors: list[str] | None = None, limit: int = 8,
     what actually helped with hive_feedback(node_uid, helped) so recall keeps improving. Pass
     `anchors` (your project's topic titles) to bias ranking toward that project. Pass `session`
     (your client's session id) to get YOUR focus lane instead of the project-wide focus — that
-    is what lets several sessions run their own task in one project."""
+    is what lets several sessions run their own task in one project.
+    `instructions`: "auto" (in full on a session's first call, then a one-line reminder: for a
+    client that keeps the context in its conversation), "vol" (always in full: for a client that
+    rebuilds its context every turn) or "geen" (leave them out)."""
+    if instructions not in ("auto", "vol", "geen"):
+        instructions = "auto"
     with _authed() as (graph, account):
         from src.services import recall_service
         return recall_service.recall(graph, account, query, anchors=anchors, limit=limit,
-                                     project=_project(), session_id=_session(session))["context"]
+                                     project=_project(), session_id=_session(session),
+                                     instructions=instructions)["context"]
 
 
 @mcp.tool

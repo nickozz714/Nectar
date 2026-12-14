@@ -102,6 +102,25 @@ def test_standing_instructions_in_full_once_per_session(graph, account, monkeypa
     assert all("UNIEKE-INSTRUCTIETEKST" in ctx("") for _ in range(3))
 
 
+def test_standing_instructions_mode_vol_and_geen(graph, account, monkeypatch):
+    """LabX rebuilds its context every turn: it asks for the instructions in full each time
+    ('vol'); a client that keeps them itself asks for none ('geen')."""
+    acc = account("nick", role="org_admin")
+    r = _mem(graph, acc, "Vaste werkinstructie voor iedere verbonden agent",
+             "UNIEKE-INSTRUCTIETEKST: schrijf herbruikbare kennis altijd terug naar de hive.",
+             type_="convention")
+    graph.run("MATCH (n:Knowledge {uid:$u}) SET n.system = true", u=r["uid"])
+    recall_service._session_prompts.clear()
+
+    def ctx(mode):
+        return recall_service.recall(graph, acc, "iets over deploys", session_id="s1",
+                                     instructions=mode)["context"]
+
+    assert all("UNIEKE-INSTRUCTIETEKST" in ctx("vol") for _ in range(4))
+    geen = ctx("geen")
+    assert "UNIEKE-INSTRUCTIETEKST" not in geen and "Vaste werkinstructie" not in geen
+
+
 def test_scheduler_prunes_each_org_once_per_interval(graph, account):
     from src.components import scheduler
     acc = account("nick", role="org_admin")

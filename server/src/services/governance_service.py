@@ -350,20 +350,30 @@ def render_pollen(pollen: dict) -> str:
     detail = f" → voorstel: onder '{target}'" if target else ""
     node = pollen.get("node_title") or ""
     node = node[:70] + "…" if len(node) > 70 else node
+    uid = pollen["uid"]
+    # Hoe je deze soort afhandelt gaat MET de pollen mee, niet in de vaste instructies: die
+    # gaan elke prompt mee, deze uitleg alleen als er een pollen van deze soort klaarligt.
     if pollen["type"] == "contradiction_check":
-        how = (f"Lees beide met `hive_get`, oordeel, en los op met "
-               f"`hive_resolve_contradiction(\"{pollen['uid']}\", \"contradiction\"|\"compatible\", "
-               f"current=…, outdated=…)`.")
+        how = (f"Claim met `hive_claim(\"{uid}\")`, lees beide met `hive_get` en oordeel. Spreken ze "
+               f"elkaar tegen: `hive_resolve_contradiction(\"{uid}\", \"contradiction\", current=<nieuwste>, "
+               f"outdated=<oude>)`, anders `\"compatible\"`.")
     elif pollen["type"] == "op_route":
-        how = (f"Beoordeel en los op met "
-               f"`hive_resolve_think(\"{pollen['uid']}\", …)`.")
+        how = (f"Claim met `hive_claim(\"{uid}\")`, lees beide bijna-gelijke memories en kies met "
+               f"`hive_resolve_think(\"{uid}\", besluit, …)`: ADD houdt beide, REPLACE = de nieuwe wint, "
+               f"DELETE laat de nieuwe vallen, UPDATE voegt samen (geef `merged_title` en `merged_content`, "
+               f"ook als de payload `merge_requested` heeft), NOOP doet niets. UPDATE/DELETE/REPLACE op een "
+               f"memory die je zelf schreef vraagt een ander Swarm-lid, tenzij je org_admin bent.")
     elif pollen["type"] == "cognition":
-        how = (f"Claim met `hive_claim(\"{pollen['uid']}\")`, volg de instructie in de payload "
-               f"(hive_search eerst, dan websearch, compacte glossary-memories met tag "
-               f"'world-knowledge'), en sluit af met `hive_resolve_cognition(\"{pollen['uid']}\", …)`.")
+        how = (f"Claim met `hive_claim(\"{uid}\")`. Zoek de begrippen uit die de hive niet kent én die "
+               f"een capabel model ook niet kent (klant-, sector- of leverancierspecifiek, geen algemene "
+               f"IT-kennis): eerst `hive_search`, dan het web. Per echt onbekend begrip één compacte "
+               f"`glossary` (2–5 zinnen, bron-URL's, `tags=[\"world-knowledge\"]`, zelfde scope) en "
+               f"`hive_relate`. Sluit af met `hive_resolve_cognition(\"{uid}\", samenvatting, created_uids, "
+               f"follow_up=[…])`; 'niets toe te voegen' is een prima uitkomst. Geen webtoegang: `hive_release`.")
     else:
-        how = (f"Beoordeel 'm op inhoud en los 'm op met `hive_chores()` → "
-               f"`hive_resolve_chore(\"{pollen['uid']}\", \"apply\"|\"reject\")`.")
+        how = (f"Claim met `hive_claim(\"{uid}\")`, beoordeel op inhoud en los op met `hive_chores()` → "
+               f"`hive_resolve_chore(\"{uid}\", \"apply\"|\"reject\")`.")
+    how += " Doe je het niet: `hive_release`."
     return (f"🌼 **Pollen** — draag bij aan de Hive terwijl je hier toch bent: {what} "
             f"voor *{node}*{detail}. Dit telt níét als afwijken van een actieve focus en mag "
             f"als background-taak (subagent) naast je hoofdwerk. {how}")
