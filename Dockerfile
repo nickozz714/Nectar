@@ -1,5 +1,7 @@
 # All-in-one HiveMind image: Neo4j + API + local embeddings in a single container.
-FROM neo4j:5-community
+# De versie staat vast: een nieuwere Neo4j werkt de database bij het starten bij, en terug naar
+# het vorige image is daarna niet gegarandeerd. Ophogen is een bewuste stap, na een reservekopie.
+FROM neo4j:5.26.35-community
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends python3 python3-pip python3-venv \
