@@ -1,10 +1,8 @@
 {
   "name": "graph-ui-3d",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Sources of the Nectar interface at /ui; `npm run build:server` writes the bundles into server/src/static/.",
   "scripts": {
-    "build": "esbuild app.js --bundle --format=esm --target=es2022 --outfile=bundle.js",
     "build:server": "esbuild mind.src.js --bundle --format=esm --target=es2022 --outfile=../server/src/static/mind.bundle.js && esbuild cockpit.src.js --bundle --format=esm --target=es2022 --outfile=../server/src/static/cockpit.bundle.js && cp mind.html cockpit.html ../server/src/static/"
   },
   "keywords": [],
@@ -14,7 +12,6 @@
   "dependencies": {
     "3d-force-graph": "^1.80.0",
     "d3": "^7.9.0",
-    "playwright": "^1.62.1",
     "three": "^0.185.1",
     "three-spritetext": "^1.10.0"
   },
