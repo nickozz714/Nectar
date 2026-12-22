@@ -37,6 +37,10 @@ KINDS: dict[str, dict] = {
         "meaning": "source (a learning, decision or convention) was drawn from target (an incident, "
                    "an earlier decision, a piece of research)",
     },
+    "explains": {
+        "label": "legt een begrip uit in", "inverse": "gebruikt het begrip", "group": "kennis",
+        "meaning": "source (usually a glossary) explains a term or concept that target uses",
+    },
     "alternative_to": {
         "label": "is een alternatief voor", "inverse": None, "group": "kennis",
         "meaning": "two ways to reach the same goal; neither replaces the other",
@@ -48,6 +52,23 @@ KINDS: dict[str, dict] = {
 }
 
 SYMMETRIC = {k for k, v in KINDS.items() if v["inverse"] is None}
+
+# How much a neighbour reached over a relation of this kind is worth when search expands from a
+# hit to what is linked to it (1.0 = an untyped link or topic membership, as before kinds).
+# A conflict, the reasoning behind something and what it rests on are the answers that sit "one
+# edge away"; a glossary that merely explains a term the hit uses is background and comes last.
+EXPANSION: dict[str, float] = {
+    "contradicts": 1.6, "supports": 1.35, "derived_from": 1.35, "depends_on": 1.3,
+    "applies": 1.3, "example_of": 1.25, "alternative_to": 1.2,
+    "related": 0.8, "explains": 0.55,
+}
+# Kinds worth showing next to a search result ("⚠ weerspreekt: …"). Not 'explains'/'related':
+# every memory uses a handful of terms, that list would be noise.
+SHOWN = ("contradicts", "alternative_to", "derived_from", "supports", "depends_on", "applies", "example_of")
+
+
+def expansion_weight(kind: str | None) -> float:
+    return EXPANSION.get(kind or "", 1.0)
 
 
 def normalize(kind: str | None) -> str:

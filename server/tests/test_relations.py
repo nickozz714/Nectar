@@ -160,3 +160,51 @@ def test_the_tools_set_and_resolve_a_kind(graph, pair, monkeypatch):
     out = call(registry.hive_resolve_relation, chore, "derived_from", source=b, target=a, reason="x")
     assert out["kind"] == "derived_from"
     assert _edges(graph, a, b) == [{"src": b, "kind": "derived_from", "reason": "x"}]
+
+
+# ── Search uses the kind ────────────────────────────────────────────────────────────────────
+
+def test_expansion_orders_neighbours_by_kind_not_by_chance(graph, account):
+    """With more neighbours than fit, the ones a hit contradicts or rests on win from the
+    glossaries that merely explain a term in it."""
+    admin = account("nick", role="org_admin")
+    hit = _mem(graph, admin, "Besluit de nachtelijke verwerking als los proces te draaien",
+               "De verwerking draait voortaan als eigen proces, een keer per nacht.", "decision")
+    why = _mem(graph, admin, "Meting van het geheugen van de werker voor de splitsing",
+               "De werker hield vijf gigabyte vast door de index in het geheugen.", "learning")
+    clash = _mem(graph, admin, "Ouder besluit om alles in een enkel proces te houden",
+                 "Alles blijft in een proces zodat er minder onderdelen zijn.", "decision")
+    terms = [_mem(graph, admin, f"Begrip nummer {i} uit de uitleg over werkgeheugen",
+                  f"Uitleg van begrip {i} dat in het besluit voorkomt.", "glossary") for i in range(6)]
+    for t in terms:
+        graph_repo.link(graph, admin, t, hit, "relates", "explains")
+    graph_repo.link(graph, admin, why, hit, "relates", "supports")
+    graph_repo.link(graph, admin, clash, hit, "relates", "contradicts")
+
+    got = graph_repo.neighbors_for(graph, admin, [hit], limit=3)
+    assert [n["uid"] for n in got[:2]] == [clash, why]
+    assert got[0]["_via"]["label"] == "weerspreekt" and got[1]["_via"]["label"] == "wordt onderbouwd door"
+    assert got[2]["_via"]["kind"] == "explains" and got[2]["_via"]["weight"] < 1 < got[1]["_via"]["weight"]
+
+
+def test_search_result_says_what_it_is_linked_to(graph, account):
+    from src.services import search_service
+    admin = account("nick", role="org_admin")
+    new = _mem(graph, admin, "Besluit zoekindex gecomprimeerd op schijf bewaren voor de werker",
+               "De zoekindex wordt gecomprimeerd op schijf bewaard en per vraag gelezen.", "decision")
+    old = _mem(graph, admin, "Afspraak dat tabellen in het geheugen blijven staan tijdens de nacht",
+               "Tabellen blijven tijdens de nacht in het geheugen voor de snelheid.", "decision")
+    term = _mem(graph, admin, "Productkwantisatie als manier om vectoren kleiner te maken",
+                "Productkwantisatie splitst een vector in stukken en bewaart per stuk een code.", "glossary")
+    graph_repo.link(graph, admin, new, old, "relates", "contradicts", "schijf tegenover geheugen")
+    graph_repo.link(graph, admin, term, new, "relates", "explains")
+
+    res = search_service.search(graph, admin, "zoekindex gecomprimeerd op schijf bewaren", touch=False)
+    top = next(n for n in res if n["uid"] == new)
+    assert [(r["kind"], r["uid"]) for r in top["relations"]] == [("contradicts", old)]   # no glossary noise
+    text = search_service.render_results(res)
+    assert "⚠ weerspreekt: 'Afspraak dat tabellen in het geheugen blijven staan" in text
+    via = next(n for n in res if n["uid"] == old).get("via")
+    if via:                                    # the old decision only surfaced through the link
+        assert via["label"] == "weerspreekt" and "gevonden via een verband" in text
+    assert all("_via" not in n for n in res)

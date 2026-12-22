@@ -4,6 +4,7 @@ import time
 
 from neo4j import Session
 
+from src.components import relations
 from src.authentication.deps import AuthedAccount
 from src.components.config import get_settings
 from src.repository import graph_repo
@@ -152,9 +153,11 @@ def search(
     if candidates:
         top = sorted(candidates, key=lambda c: c[1], reverse=True)[:settings.MULTIHOP_ANCHORS]
         present = {n["uid"] for n, _ in candidates}
+        # What kind of relation the neighbour hangs on decides how strongly it enters: what a hit
+        # contradicts, rests on or was derived from outranks a glossary of a term it mentions.
         for nb in graph_repo.neighbors_for(session, account, [n["uid"] for n, _ in top]):
             if nb["uid"] not in present:
-                candidates.append((nb, settings.MULTIHOP_BASE))
+                candidates.append((nb, settings.MULTIHOP_BASE * nb["_via"]["weight"]))
                 present.add(nb["uid"])
     # Second-stage precision: rerank the strongest candidates with a local cross-encoder, which
     # judges query+document together far more accurately than the first-stage vectors.
@@ -185,8 +188,13 @@ def search(
         top.append(node)
 
     breadcrumbs = graph_repo.parent_titles(session, [n["uid"] for n in top])
+    linked = graph_repo.typed_relations_for(session, account, [n["uid"] for n in top], relations.SHOWN)
     for node in top:
         node["topics"] = breadcrumbs.get(node["uid"], [])
+        node["relations"] = linked.get(node["uid"], [])
+        via = node.pop("_via", None)
+        if via:      # not a direct hit: found through a relation with one
+            node["via"] = {"uid": via["uid"], "title": via["title"], "label": via["label"]}
     if touch:
         graph_repo.touch_nodes(session, [n["uid"] for n in top])
     return top
@@ -240,6 +248,11 @@ def render_system(results: list[dict]) -> str:
     return "\n\n".join(blocks)
 
 
+def _short(title: str | None, n: int = 70) -> str:
+    title = (title or "").strip()
+    return title if len(title) <= n else title[: n - 1] + "…"
+
+
 def render_results(results: list[dict]) -> str:
     if not results:
         return "No hive memories matched."
@@ -255,6 +268,12 @@ def render_results(results: list[dict]) -> str:
         # skills, so say out loud that this one exists in the hive and how to pull it in.
         # Deliberately only skill_get: some skills carry installable files, others are
         # graph-native capabilities with none, and skill_get is the one call right for both.
+        via = node.get("via")
+        if via:
+            line += f"\n  ↳ gevonden via een verband: {via['label']} '{_short(via['title'])}'"
+        for rel in node.get("relations") or []:
+            mark = "⚠ " if rel["kind"] == "contradicts" else ""
+            line += f"\n  ↳ {mark}{rel['label']}: '{_short(rel['title'])}' (uid: {rel['uid']})"
         if node.get("type") in ("skill", "workflow"):
             line += (f"\n  ↳ Hive-{node.get('type')}, niet lokaal geïnstalleerd. Past hij bij je "
                      f"taak? Laad hem met `skill_get(\"{node.get('uid')}\")` — dat geeft de "

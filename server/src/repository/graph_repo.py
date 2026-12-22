@@ -939,14 +939,59 @@ def neighbors_for(session: Session, account: AuthedAccount, uids: list[str], lim
     result = session.run(
         f"""
         MATCH (a:Knowledge) WHERE a.uid IN $uids
-        MATCH (a)-[:CONTAINS|RELATES]-(n:Knowledge)
+        MATCH (a)-[r:CONTAINS|RELATES]-(n:Knowledge)
         WHERE n.type <> 'topic' AND coalesce(n.archived,false)=false AND {VISIBLE}
           AND NOT n.uid IN $uids
-        RETURN DISTINCT n LIMIT $limit
+        RETURN n, a.uid AS from_uid, a.title AS from_title, type(r) AS rel,
+               coalesce(r.kind, '') AS kind,
+               CASE WHEN startNode(r) = a THEN 'out' ELSE 'in' END AS direction
+        LIMIT $pool
         """,
-        uids=uids, limit=limit, **_acc_params(account),
+        uids=uids, pool=limit * 12, **_acc_params(account),
     )
-    return [node_to_dict(r["n"]) for r in result]
+    # Which neighbours make the cut is decided by the KIND of relation, not by the order the
+    # database happens to return them in: a contradiction or a rationale goes before a glossary.
+    rank = {u: i for i, u in enumerate(uids)}
+    best: dict[str, dict] = {}
+    for r in result:
+        node = node_to_dict(r["n"])
+        weight = relations.expansion_weight(r["kind"]) if r["rel"] == "RELATES" else 1.0
+        via = {"uid": r["from_uid"], "title": r["from_title"], "kind": r["kind"],
+               "weight": weight, "anchor": rank.get(r["from_uid"], 99),
+               "label": (relations.label(r["kind"], r["direction"]) if r["rel"] == "RELATES"
+                         else "onder hetzelfde onderwerp als" if r["direction"] == "in" else "bevat")}
+        old = best.get(node["uid"])
+        if old is None or (weight, -via["anchor"]) > (old["_via"]["weight"], -old["_via"]["anchor"]):
+            node["_via"] = via
+            best[node["uid"]] = node
+    ordered = sorted(best.values(), key=lambda n: (-n["_via"]["weight"], n["_via"]["anchor"], n["uid"]))
+    return ordered[:limit]
+
+
+def typed_relations_for(session: Session, account: AuthedAccount, uids: list[str],
+                        kinds: tuple[str, ...], per_node: int = 3) -> dict[str, list[dict]]:
+    """For search results: what each node is linked to over a relation of one of `kinds`
+    (visible, live nodes only) — so a hit can say 'weerspreekt X' or 'komt voort uit Y'."""
+    if not uids:
+        return {}
+    result = session.run(
+        f"""
+        MATCH (a:Knowledge) WHERE a.uid IN $uids
+        MATCH (a)-[r:RELATES]-(n:Knowledge)
+        WHERE r.kind IN $kinds AND coalesce(n.archived,false)=false AND {VISIBLE}
+        RETURN a.uid AS uid, n.uid AS other, n.title AS title, r.kind AS kind,
+               CASE WHEN startNode(r) = a THEN 'out' ELSE 'in' END AS direction
+        """,
+        uids=uids, kinds=list(kinds), **_acc_params(account),
+    )
+    out: dict[str, list[dict]] = {}
+    rows = sorted((dict(r) for r in result), key=lambda x: (kinds.index(x["kind"]), x["title"] or ""))
+    for x in rows:
+        mine = out.setdefault(x["uid"], [])
+        if len(mine) < per_node:
+            mine.append({"uid": x["other"], "title": x["title"], "kind": x["kind"],
+                         "label": relations.label(x["kind"], x["direction"])})
+    return out
 
 
 def record_gap(session: Session, org_uid: str, query: str) -> None:

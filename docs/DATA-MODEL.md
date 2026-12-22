@@ -60,6 +60,7 @@ and short on purpose (`server/src/components/relations.py`), read from source to
 | `applies` | past toe | wordt toegepast in | source (workflow, skill, process) carries out target (convention, decision) |
 | `depends_on` | bouwt voort op | is de basis van | source only makes sense, or only works, given target |
 | `derived_from` | komt voort uit | leidde tot | source was drawn from target (an incident, an earlier decision, research) |
+| `explains` | legt een begrip uit in | gebruikt het begrip | source (usually a glossary) explains a term or concept that target uses |
 | `alternative_to` | is een alternatief voor | (symmetric) | two ways to the same goal; neither replaces the other |
 | `related` | hangt samen met | (symmetric) | looked at, and none of the above fits |
 
@@ -79,6 +80,15 @@ most `RELTYPE_TOP` (15) waiting at once. An agent reads both memories and answer
 `hive_resolve_relation(pollen, kind, source, target, reason)`; a person can do the same in the
 Pollen deck. Rejecting the task means "stop asking": the link stays, untyped. `GET
 /graph/relation-kinds` gives the list and how many relations carry which kind.
+
+**Search.** The kind decides what search does with a link. When recall expands from a hit to
+what is linked to it, a neighbour enters at `MULTIHOP_BASE` × the weight of its kind
+(`relations.EXPANSION`: a contradiction 1.6, evidence and origin 1.35, what it rests on 1.3, …, a
+plain association 0.8, a glossary of a term it uses 0.55; untyped 1.0), and when there are more
+neighbours than fit, that weight picks which ones are looked at — before kinds that was the order
+the database happened to return. A result that was found through a link says so ("gevonden via een
+verband: weerspreekt '…'"), and every result lists what it contradicts, is an alternative to, came
+from, is backed by, rests on, applies or exemplifies ("⚠ weerspreekt: …").
 
 **Reading.** `hive_get` returns each related node with `kind`, `direction` (`out` = the node you
 asked for is the source), `label` and `reason`; the mind UI groups them under that label. A backup
