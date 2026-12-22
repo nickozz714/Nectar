@@ -235,6 +235,8 @@ class RelateBody(BaseModel):
     parent_uid: str
     child_uid: str
     relation: str = "contains"   # contains (hierarchy) or relates (cross-link)
+    kind: str = ""               # for relates: what the relation is (components.relations)
+    reason: str = ""
 
 
 @router.post("/relate")
@@ -248,9 +250,12 @@ def relate(
     from src.authentication.deps import assert_role
     assert_role(account, "maintainer", "Linking nodes")
     try:
-        if not graph_repo.link(session, account, body.parent_uid, body.child_uid, body.relation):
+        if body.kind and body.relation != "relates":
+            raise ValueError("A kind only applies to relation='relates'")
+        if not graph_repo.link(session, account, body.parent_uid, body.child_uid, body.relation,
+                               body.kind, body.reason):
             raise HTTPException(status_code=404, detail="One of the nodes was not found")
-        return {"linked": True, "relation": body.relation}
+        return {"linked": True, "relation": body.relation, "kind": body.kind}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -465,6 +470,53 @@ def resolve_contradiction(
     try:
         return governance_service.resolve_contradiction(
             session, account, body.pollen_uid, body.verdict, body.current, body.outdated, body.note)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/relation-kinds")
+def relation_kinds(
+    account: AuthedAccount = Depends(require_account),
+    session: Session = Depends(get_graph),
+):
+    """The fixed relation kinds, and how many relations carry which kind."""
+    from src.components import relations
+    return {"kinds": relations.catalogue(),
+            "stats": graph_repo.relation_stats(session, account.org_uid)}
+
+
+@router.post("/reltype-scan")
+def reltype_scan(
+    account: AuthedAccount = Depends(require_account),
+    session: Session = Depends(get_graph),
+):
+    """Offer untyped relations to the swarm as relation-type think-Pollen. Maintainer."""
+    try:
+        return curation_service.relation_type_scan(session, account)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+class RelationTypeBody(BaseModel):
+    pollen_uid: str
+    kind: str
+    source: str = ""
+    target: str = ""
+    reason: str = ""
+    note: str = ""
+
+
+@router.post("/relation/resolve")
+def resolve_relation(
+    body: RelationTypeBody,
+    account: AuthedAccount = Depends(require_account),
+    session: Session = Depends(get_graph),
+):
+    """Resolve a relation-type think-Pollen: record the kind (and direction) of an existing link."""
+    try:
+        return governance_service.resolve_relation_type(
+            session, account, body.pollen_uid, body.kind, body.source, body.target,
+            body.reason, body.note)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 

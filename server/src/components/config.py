@@ -137,6 +137,10 @@ class Settings(BaseSettings):
     LINKPRED_MIN_SIM: float = 0.55
     LINKPRED_MIN_COMMON: int = 2
     LINKPRED_TOP: int = 15
+    # Relation typing: how many untyped RELATES links may wait as relation-type think-Pollen at
+    # once. Small on purpose: the backlog is every existing link, and Pollen is carried one at a
+    # time alongside real work — a flood would crowd out the other kinds.
+    RELTYPE_TOP: int = 15
     # Contradiction detection: highly-similar memory pairs (>= CONTRA_MIN_SIM, but below the
     # dedup band) become a contradiction-check think-Pollen for the swarm to judge and, if
     # they conflict, propose supersession. Local candidate detection; swarm does the judgement.

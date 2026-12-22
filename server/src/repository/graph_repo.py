@@ -4,6 +4,7 @@ import re
 
 from neo4j import Session
 
+from src.components import relations
 from src.authentication.deps import AuthedAccount
 
 KNOWLEDGE_TYPES = {
@@ -121,11 +122,15 @@ def get_node(session: Session, account: AuthedAccount, uid: str) -> dict | None:
         WHERE {VISIBLE}
         OPTIONAL MATCH (p:Knowledge)-[:CONTAINS]->(n)
         OPTIONAL MATCH (n)-[:CONTAINS]->(c:Knowledge)
-        OPTIONAL MATCH (n)-[:RELATES]-(r:Knowledge)
+        OPTIONAL MATCH (n)-[rel:RELATES]-(r:Knowledge)
         RETURN n,
                [x IN collect(DISTINCT p) | {{uid: x.uid, title: x.title}}] AS parents,
                [x IN collect(DISTINCT c) | {{uid: x.uid, title: x.title}}] AS children,
-               [x IN collect(DISTINCT r) | {{uid: x.uid, title: x.title}}] AS related
+               [x IN collect(DISTINCT CASE WHEN r IS NULL THEN null ELSE
+                    {{uid: r.uid, title: r.title, kind: coalesce(rel.kind, ''),
+                      reason: coalesce(rel.reason, ''),
+                      direction: CASE WHEN startNode(rel) = n THEN 'out' ELSE 'in' END}} END)
+                | x] AS related
         """,
         uid=uid,
         **_acc_params(account),
@@ -135,7 +140,8 @@ def get_node(session: Session, account: AuthedAccount, uid: str) -> dict | None:
     data = node_to_dict(record["n"])
     data["parents"] = record["parents"]
     data["children"] = record["children"]
-    data["related"] = record["related"]
+    data["related"] = [dict(x, label=relations.label(x["kind"], x["direction"]))
+                       for x in record["related"] if x]
     return data
 
 
@@ -298,9 +304,16 @@ def create_knowledge(
 
 
 def link(
-    session: Session, account: AuthedAccount, parent_uid: str, child_uid: str, relation: str
+    session: Session, account: AuthedAccount, parent_uid: str, child_uid: str, relation: str,
+    kind: str = "", reason: str = "",
 ) -> bool:
+    """Link two nodes. `relation` is 'contains' (hierarchy) or 'relates'; a relation may carry a
+    `kind` from `components.relations` (read from parent_uid = source to child_uid = target) and a
+    one-line `reason`. Relating two nodes that are already related the other way round types that
+    existing edge instead of adding a second one."""
     rel = "CONTAINS" if relation == "contains" else "RELATES"
+    if rel == "RELATES":
+        return _relate(session, account, parent_uid, child_uid, relations.normalize(kind), reason)
     if rel == "CONTAINS":
         cycle = session.run(
             """
@@ -414,6 +427,81 @@ def reparent_all_children(session: Session, org_uid: str, src_uid: str, dst_uid:
         org_uid=org_uid, src=src_uid, dst=dst_uid,
     ).single()
     return record["moved"] if record else 0
+
+
+def _relate(session: Session, account: AuthedAccount, source: str, target: str,
+            kind: str, reason: str) -> bool:
+    """One RELATES edge per pair. With a directed kind the edge runs source -> target (an
+    existing edge the other way round is turned); without a kind an existing edge is left as is."""
+    reason = (reason or "").strip()[:300]
+    found = session.run(
+        """
+        MATCH (a:Knowledge {uid: $a, org_uid: $org_uid})
+        MATCH (b:Knowledge {uid: $b, org_uid: $org_uid})
+        OPTIONAL MATCH (a)-[fwd:RELATES]->(b)
+        OPTIONAL MATCH (b)-[back:RELATES]->(a)
+        RETURN fwd IS NOT NULL AS fwd, back IS NOT NULL AS back,
+               back.created AS created, back.created_by AS created_by
+        """,
+        a=source, b=target, **_acc_params(account),
+    ).single()
+    if found is None or source == target:
+        return False
+    directed = bool(kind) and kind not in relations.SYMMETRIC
+    if found["back"] and not found["fwd"] and not directed:
+        source, target = target, source          # keep the existing edge, just type it
+    elif found["back"] and directed:
+        session.run(
+            "MATCH (b:Knowledge {uid: $b})-[r:RELATES]->(a:Knowledge {uid: $a}) DELETE r",
+            a=source, b=target)
+    session.run(
+        """
+        MATCH (a:Knowledge {uid: $a, org_uid: $org_uid})
+        MATCH (b:Knowledge {uid: $b, org_uid: $org_uid})
+        MERGE (a)-[r:RELATES]->(b)
+        ON CREATE SET r.created = coalesce($created, timestamp()),
+                      r.created_by = coalesce($created_by, $acc_uid)
+        FOREACH (_ IN CASE WHEN $kind = '' THEN [] ELSE [1] END |
+            SET r.kind = $kind, r.reason = $reason, r.kind_by = $acc_uid, r.kind_at = timestamp())
+        """,
+        a=source, b=target, kind=kind, reason=reason,
+        created=found["created"] if directed else None,
+        created_by=found["created_by"] if directed else None,
+        **_acc_params(account),
+    )
+    return True
+
+
+def untyped_relations(session: Session, org_uid: str, limit: int = 50) -> list[dict]:
+    """RELATES edges without a kind, between live non-topic nodes; most-used pairs first."""
+    result = session.run(
+        """
+        MATCH (a:Knowledge {org_uid: $o})-[r:RELATES]->(b:Knowledge {org_uid: $o})
+        WHERE r.kind IS NULL AND a.type <> 'topic' AND b.type <> 'topic'
+          AND coalesce(a.archived, false) = false AND coalesce(b.archived, false) = false
+        RETURN a.uid AS a_uid, a.title AS a_title, a.type AS a_type, a.content AS a_content,
+               b.uid AS b_uid, b.title AS b_title, b.type AS b_type, b.content AS b_content
+        ORDER BY coalesce(a.use_count, 0) + coalesce(b.use_count, 0) DESC, a.uid, b.uid
+        LIMIT $limit
+        """,
+        o=org_uid, limit=limit,
+    )
+    return [dict(r) for r in result]
+
+
+def relation_stats(session: Session, org_uid: str) -> dict:
+    """How many relations carry which kind ('' = not typed yet)."""
+    result = session.run(
+        """
+        MATCH (:Knowledge {org_uid: $o})-[r:RELATES]->(:Knowledge {org_uid: $o})
+        RETURN coalesce(r.kind, '') AS kind, count(r) AS n
+        """,
+        o=org_uid,
+    )
+    by_kind = {r["kind"]: r["n"] for r in result}
+    total = sum(by_kind.values())
+    return {"total": total, "typed": total - by_kind.get("", 0),
+            "untyped": by_kind.get("", 0), "by_kind": by_kind}
 
 
 def unlink(session: Session, org_uid: str, parent_uid: str, child_uid: str) -> int:
@@ -590,7 +678,7 @@ def neighbors(session: Session, account: AuthedAccount, uid: str) -> dict:
                OR (m.scope = 'account' AND m.account_uid = $acc_uid))
         RETURN n,
                collect(DISTINCT {{uid: m.uid, title: m.title, type: m.type,
-                                  relation: type(r),
+                                  relation: type(r), kind: coalesce(r.kind, ''),
                                   direction: CASE WHEN startNode(r) = n THEN 'out' ELSE 'in' END}}) AS nbrs
         """,
         uid=uid,
@@ -625,12 +713,12 @@ def full_graph(session: Session, account: AuthedAccount) -> dict:
     links = session.run(
         """
         MATCH (a:Knowledge {org_uid: $org_uid})-[r:CONTAINS|RELATES]->(b:Knowledge {org_uid: $org_uid})
-        RETURN a.uid AS source, b.uid AS target, type(r) AS rel
+        RETURN a.uid AS source, b.uid AS target, type(r) AS rel, coalesce(r.kind, '') AS kind
         """,
         org_uid=account.org_uid,
     )
-    link_rows = [dict(r) for r in links
-                 if r["source"] in visible and r["target"] in visible]
+    link_rows = [{k: v for k, v in dict(r).items() if k != "kind" or v}   # kind only when typed
+                 for r in links if r["source"] in visible and r["target"] in visible]
     return {"nodes": node_rows, "links": link_rows}
 
 

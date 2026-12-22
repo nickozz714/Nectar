@@ -268,6 +268,12 @@ async function renderChores() {
       buttons = !ready ? wait : `<span class="abtn green" data-contra="compatible" data-uid="${c.uid}">verenigbaar</span>
         <span class="abtn" data-contra="a" data-uid="${c.uid}">A is actueel</span>
         <span class="abtn" data-contra="b" data-uid="${c.uid}">B is actueel</span>`;
+    } else if (v.route === "relation_type") {
+      buttons = !ready ? wait : `<select data-relkind style="max-width:230px">${(v.kinds || []).map(k =>
+          `<option value="${esc(k.kind)}" data-sym="${k.symmetric ? 1 : 0}" title="${esc(k.meaning)}">A ${esc(k.label)} B</option>`).join("")}</select>
+        <span class="abtn green" data-rel="ab" data-uid="${c.uid}">vastleggen</span>
+        <span class="abtn" data-rel="ba" data-uid="${c.uid}" title="dezelfde soort, maar B is de bron">andersom (B → A)</span>
+        <span class="abtn red" data-res="reject" data-uid="${c.uid}">✕ niet meer vragen</span>`;
     } else if (v.route === "human") {
       buttons = `<span class="pchip">wacht op menselijke review — zie de Review-deck</span>`;
     } else if (c.type === "cognition") {
@@ -305,6 +311,14 @@ async function renderChores() {
     api("/graph/think/resolve", { method: "POST", body: JSON.stringify({ pollen_uid: b.dataset.uid, decision: b.dataset.think, note: "via mind" }) })));
   body.querySelectorAll("[data-merge]").forEach(b => b.onclick = () => act(() =>
     api("/graph/think/request-merge", { method: "POST", body: JSON.stringify({ pollen_uid: b.dataset.merge }) })));
+  body.querySelectorAll("[data-rel]").forEach(b => b.onclick = () => {
+    const row = b.closest("[data-refs]");
+    const refs = JSON.parse(row.dataset.refs || "{}");
+    const ab = b.dataset.rel === "ab";
+    act(() => api("/graph/relation/resolve", { method: "POST", body: JSON.stringify({
+      pollen_uid: b.dataset.uid, kind: row.querySelector("[data-relkind]").value,
+      source: ab ? refs.a : refs.b, target: ab ? refs.b : refs.a, note: "via mind" }) }));
+  });
   body.querySelectorAll("[data-contra]").forEach(b => b.onclick = () => {
     const refs = JSON.parse(b.closest("[data-refs]").dataset.refs || "{}");
     const verdict = b.dataset.contra;
@@ -481,6 +495,7 @@ const BEHEER_RENDER = {
       ["topic-summaries", "📝 topic-samenvattingen", "werk per topic de samenvatting bij zodat elk topic toont wat het bevat"],
       ["pagerank-scan", "🕸️ pagerank", "herbereken structureel belang: goed-verbonden kennis komt hoger in recall"],
       ["linkpred-scan", "🔗 link-predictie", "stel RELATES-koppelingen voor tussen waarschijnlijk-gerelateerde memories"],
+      ["reltype-scan", "🧭 soort relatie", "leg bestaande koppelingen zonder soort als Pollen voor: een agent legt vast wat het verband is"],
       ["contradiction-scan", "⚖️ tegenspraak", "vind sterk-gelijkende memories die elkaar tegenspreken; de swarm oordeelt"],
       ["reclassify-sensitivity", "🔐 herclassificeer gevoeligheid", "beoordeel alle memories opnieuw met de huidige classifier"],
       ["train-ranker", "🎚️ ranker trainen", "leer van de 'heeft het geholpen?'-feedback en vervang de handmatige weegfactoren"],

@@ -442,6 +442,47 @@ def link_prediction_scan(session: Session, account: AuthedAccount) -> dict:
     return {"candidates": len(scored), "opened": len(opened), "suggestions": opened}
 
 
+def relation_type_scan(session: Session, account: AuthedAccount) -> dict:
+    """Offer existing, untyped RELATES links to the swarm as relation-type think-Pollen: an agent
+    reads both memories and records what kind of relation it is. Nothing is classified by the
+    server itself — the edge carries no text to go on, so a script would only be guessing.
+    Most-used pairs first, at most RELTYPE_TOP per scan, never more open at once. Maintainer."""
+    from src.repository import governance_repo
+    from src.components.config import get_settings
+    assert_role(account, "maintainer", "Running the relation-type scan")
+    s = get_settings()
+    stats = graph_repo.relation_stats(session, account.org_uid)
+    waiting = sum(1 for st in ("open", "ready")
+                  for c in governance_repo.chores_by_status(session, account.org_uid, st)
+                  if c.get("type") == "relation_type")
+    room = max(0, s.RELTYPE_TOP - waiting)
+    opened = []
+    if room:
+        # A pair that was offered before — still waiting, or closed without an answer — is not
+        # offered again: "stop asking" has to stick.
+        asked = governance_repo.suggestion_keys(session, account.org_uid, "reltype:")
+        for e in graph_repo.untyped_relations(session, account.org_uid, limit=room + len(asked)):
+            key = f"reltype:{min(e['a_uid'], e['b_uid'])}:{max(e['a_uid'], e['b_uid'])}"
+            if key in asked:
+                continue
+            res = governance_repo.create_think_pollen(
+                session, account, e["a_uid"], "relation_type",
+                {"instruction": ("Twee gekoppelde memories zonder soort relatie. Lees beide en leg "
+                                 "vast hoe ze zich tot elkaar verhouden met hive_resolve_relation."),
+                 "a_uid": e["a_uid"], "a_title": e["a_title"], "a_type": e["a_type"],
+                 "a_content": (e.get("a_content") or "")[:800],
+                 "b_uid": e["b_uid"], "b_title": e["b_title"], "b_type": e["b_type"],
+                 "b_content": (e.get("b_content") or "")[:800]},
+                idem_key=key)
+            if res:
+                opened.append({"a": e["a_title"], "b": e["b_title"], "chore": res["uid"]})
+            if len(opened) >= room:
+                break
+    audit_repo.log(session, account.org_uid, account.uid, "relation_type_scan", account.org_uid,
+                   {"opened": len(opened), "untyped": stats["untyped"]})
+    return {"opened": len(opened), "waiting": waiting, "pairs": opened, **stats}
+
+
 def contradiction_scan(session: Session, account: AuthedAccount) -> dict:
     """Find highly-similar memory pairs (candidates for a truth-conflict) and file a
     contradiction-check think-Pollen for the swarm to judge — and, if they conflict, propose

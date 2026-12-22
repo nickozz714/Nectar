@@ -548,13 +548,22 @@ function renderNodePanel(n, f) {
     ? `<div class="sec"><h4 title="${tip}">${label}</h4>${arr.map(x =>
         `<span class="pchip navchip" data-jump="${esc(x.uid)}" title="spring naar deze node">${esc(x.title)}</span>`).join(" ")}</div>` : "";
 
+  /* kruisverbanden per soort relatie: "onderbouwt", "komt voort uit", …; zonder soort "gerelateerd" */
+  const relGroups = (arr) => {
+    const groups = new Map();
+    (arr || []).forEach(x => { const k = x.label || "gerelateerd"; groups.set(k, [...(groups.get(k) || []), x]); });
+    return [...groups].sort((a, b) => (a[0] === "gerelateerd") - (b[0] === "gerelateerd")).map(([label, xs]) =>
+      `<div class="sec"><h4 title="kruisverband met andere kennis${label === "gerelateerd" ? " (soort nog niet vastgelegd)" : ""}">${esc(label)}</h4>${xs.map(x =>
+        `<span class="pchip navchip" data-jump="${esc(x.uid)}" title="${esc(x.reason || "spring naar deze node")}">${esc(x.title)}</span>`).join(" ")}</div>`).join("");
+  };
+
   const html = `
     <div class="md">${mdLite(f.content)}</div>
     ${isTopic && f.summary ? `<div class="sec"><h4>samenvatting</h4><div style="color:var(--dim)">${esc(f.summary)}</div></div>` : ""}
     ${f.superseded_by ? `<div class="sec"><span class="pchip navchip" style="color:#ff6a45;border-color:#ff6a4555" data-jump="${esc(f.superseded_by)}">⤳ vervangen — toon nieuwste</span></div>` : ""}
     ${relChips(f.parents, "valt onder", "de topics/nodes waar dit onder hangt")}
     ${relChips(f.children, "bevat", "wat hieronder hangt")}
-    ${relChips(f.related, "gerelateerd", "vrije kruisverbanden (RELATES)")}
+    ${relGroups(f.related)}
     ${(f.files || []).map(x => `<div class="sec"><h4>📄 ${esc(x.path)}</h4><div style="white-space:pre-wrap;color:var(--dim);max-height:140px;overflow-y:auto">${esc(x.content)}</div></div>`).join("")}
     ${!isTopic ? `<div class="sec"><h4 title="tags tellen mee in zoeken en ranking">tags</h4>
       <input type="text" id="pTags" style="width:100%" value="${esc((f.tags || []).join(", "))}" placeholder="komma-gescheiden">

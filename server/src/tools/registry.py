@@ -346,14 +346,46 @@ def workflow_put(
 
 
 @mcp.tool
-def hive_relate(parent_uid: str, child_uid: str, relation: str = "contains") -> dict:
+def hive_relate(parent_uid: str, child_uid: str, relation: str = "contains",
+                kind: str = "", reason: str = "") -> dict:
     """Link two knowledge nodes: 'contains' (hierarchy, topic -> knowledge) or 'relates'
-    (free association). A node may sit under multiple parents — that is how knowledge
-    transfers across contexts."""
+    (a cross-link between two pieces of knowledge). A node may sit under multiple parents —
+    that is how knowledge transfers across contexts.
+
+    With 'relates', say WHAT the relation is when you know it: pass `kind`, read from
+    parent_uid (source) to child_uid (target), and a one-line `reason`:
+      supports (source is the evidence behind target) · contradicts · example_of (source is a
+      concrete case of target) · applies (source carries out the convention/decision in target) ·
+      depends_on (source only works given target) · derived_from (source was learned from
+      target) · alternative_to · related (looked at, none of the others fits).
+    Leave `kind` empty when you are not sure: an untyped relation is valid, a wrong kind is not
+    noticed later. Calling it again on an existing relation sets or changes its kind. A newer
+    memory that replaces an older one is not a relation: use hive_supersede."""
     with _authed() as (session, account):
-        if not graph_repo.link(session, account, parent_uid, child_uid, relation):
+        from src.components import relations
+        if relation in relations.KINDS and not kind:      # hive_relate(a, b, "supports")
+            relation, kind = "relates", relation
+        if kind and relation != "relates":
+            raise ValueError("A kind only applies to relation='relates'")
+        if not graph_repo.link(session, account, parent_uid, child_uid, relation, kind, reason):
             raise ValueError("One of the nodes was not found in your org")
-        return {"linked": True, "relation": relation}
+        out = {"linked": True, "relation": relation}
+        if relation == "relates":
+            out["kind"] = relations.normalize(kind)
+        return out
+
+
+@mcp.tool
+def hive_resolve_relation(pollen_uid: str, kind: str, source: str = "", target: str = "",
+                          reason: str = "", note: str = "") -> dict:
+    """Answer a relation-type think-Pollen: two memories are linked, but nobody recorded HOW.
+    Read both with hive_get, then pass the `kind` (see hive_relate) and, for a kind with a
+    direction, which of the two is `source` and which is `target`, plus a one-line `reason`.
+    None of the kinds fits: kind="related". You cannot tell: hive_release, do not guess."""
+    with _authed() as (session, account):
+        from src.services import governance_service
+        return governance_service.resolve_relation_type(
+            session, account, pollen_uid, kind, source, target, reason, note)
 
 
 @mcp.tool

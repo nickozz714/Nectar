@@ -7,7 +7,8 @@ from neo4j import Session
 from src.repository.graph_repo import KNOWLEDGE_TYPES
 
 # Full backup/restore of an org's knowledge graph: every :Knowledge node (all properties incl.
-# tags + embedding), the CONTAINS/RELATES edges between them, and the attachments (bytes). Not
+# tags + embedding), the CONTAINS/RELATES edges between them with their properties (a relation's
+# kind and reason), and the attachments (bytes). Not
 # tenancy/tokens/secrets — those are operator state, not knowledge.
 
 _REL_TYPES = ("CONTAINS", "RELATES")
@@ -21,7 +22,7 @@ def export_all(session: Session, org_uid: str) -> dict:
         nodes.append(d)
     rels = [dict(r) for r in session.run(
         "MATCH (a:Knowledge {org_uid: $o})-[r:CONTAINS|RELATES]->(b:Knowledge {org_uid: $o}) "
-        "RETURN a.uid AS a, b.uid AS b, type(r) AS t", o=org_uid)]
+        "RETURN a.uid AS a, b.uid AS b, type(r) AS t, properties(r) AS p", o=org_uid)]
     atts = [dict(r["x"]) for r in session.run(
         "MATCH (:Knowledge {org_uid: $o})-[:HAS_ATTACHMENT]->(x:Attachment) RETURN x", o=org_uid)]
     return {"nodes": nodes, "relationships": rels, "attachments": atts}
@@ -55,7 +56,8 @@ def import_all(session: Session, org_uid: str, data: dict) -> dict:
         if rs:
             session.run(
                 f"UNWIND $rs AS r MATCH (a:Knowledge {{uid: r.a, org_uid: $o}}), "
-                f"(b:Knowledge {{uid: r.b, org_uid: $o}}) MERGE (a)-[:{t}]->(b)",
+                f"(b:Knowledge {{uid: r.b, org_uid: $o}}) MERGE (a)-[e:{t}]->(b) "
+                f"SET e += coalesce(r.p, {{}})",
                 rs=rs, o=org_uid)
 
     atts = [dict(a, org_uid=org_uid) for a in data.get("attachments", [])]

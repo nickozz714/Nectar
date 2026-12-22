@@ -4,6 +4,7 @@ import json
 
 from neo4j import Session
 
+from src.components import relations
 from src.authentication.deps import AuthedAccount, assert_role, has_role
 from src.components.config import get_settings
 from src.repository import audit_repo, governance_repo, graph_repo, tenancy_repo
@@ -97,6 +98,9 @@ def _apply(session: Session, account: AuthedAccount, chore: dict, payload: dict)
     if kind == "cognition":
         raise ValueError("a cognition-Pollen is research work — a swarm agent resolves it via "
                          "hive_resolve_cognition (reject it to dismiss the task)")
+    if kind == "relation_type":
+        raise ValueError("a relation-type Pollen needs an answer, not a yes — resolve it via "
+                         "hive_resolve_relation (reject it to stop asking)")
     if kind == "edit":
         content = payload.get("content")
         embedding = embed(f"{payload.get('title', '')}\n{content}") if content else None
@@ -198,6 +202,7 @@ _POLLEN_VERB = {
     "op_route": "beslissen hoe een bijna-duplicaat te verwerken (samenvoegen/behouden/schrappen)",
     "relate_suggest": "twee waarschijnlijk-gerelateerde memories aan elkaar koppelen (RELATES)",
     "contradiction_check": "beoordelen of twee memories elkaar tegenspreken (en supersession voorstellen)",
+    "relation_type": "bij twee gekoppelde memories vastleggen WAT hun verband is (soort relatie)",
     "cognition": "onbekende begrippen in een memory onderzoeken (websearch) en als korte glossary-memories terugschrijven",
 }
 
@@ -325,6 +330,19 @@ def build_pollen_view(session: Session, account: AuthedAccount, chore: dict) -> 
                            "(blijft vindbaar, zakt weg). Zo nee: 'verenigbaar'.")
         view["refs"]["a"] = payload.get("a_uid")
         view["refs"]["b"] = payload.get("b_uid")
+    elif kind == "relation_type":
+        view["route"] = "relation_type"
+        view["primary"] = {"title": payload.get("a_title", ""),
+                           "content": _excerpt(payload.get("a_content")), "label": "Memory A"}
+        view["compare"] = {"title": payload.get("b_title", ""),
+                           "content": _excerpt(payload.get("b_content")), "label": "Memory B"}
+        view["headline"] = "Wat is het verband?"
+        view["explain"] = ("Deze twee memories zijn aan elkaar gekoppeld, maar er staat niet bij hoe. "
+                           "Kies de soort relatie en, als die een richting heeft, welke van de twee "
+                           "de bron is. Past er geen: 'hangt samen met'.")
+        view["kinds"] = relations.catalogue()
+        view["refs"]["a"] = payload.get("a_uid")
+        view["refs"]["b"] = payload.get("b_uid")
     elif kind == "cognition":
         view["headline"] = "Wereld-research op deze memory"
         rnd = payload.get("round", 0)
@@ -357,6 +375,12 @@ def render_pollen(pollen: dict) -> str:
         how = (f"Claim met `hive_claim(\"{uid}\")`, lees beide met `hive_get` en oordeel. Spreken ze "
                f"elkaar tegen: `hive_resolve_contradiction(\"{uid}\", \"contradiction\", current=<nieuwste>, "
                f"outdated=<oude>)`, anders `\"compatible\"`.")
+    elif pollen["type"] == "relation_type":
+        soorten = "; ".join(f"`{k}` ({v['label']})" for k, v in relations.KINDS.items())
+        how = (f"Claim met `hive_claim(\"{uid}\")`, lees beide memories met `hive_get` en leg vast "
+               f"hoe ze zich tot elkaar verhouden: `hive_resolve_relation(\"{uid}\", kind, "
+               f"source=<uid>, target=<uid>, reason=<één zin>)`. Soorten, gelezen van source naar "
+               f"target: {soorten}. Past er geen: `related`. Weet je het niet: `hive_release`, niet gokken.")
     elif pollen["type"] == "op_route":
         how = (f"Claim met `hive_claim(\"{uid}\")`, lees beide bijna-gelijke memories en kies met "
                f"`hive_resolve_think(\"{uid}\", besluit, …)`: ADD houdt beide, REPLACE = de nieuwe wint, "
@@ -520,6 +544,39 @@ def request_merge(session: Session, account: AuthedAccount, pollen_uid: str, not
     governance_repo.flag_pollen(session, account.org_uid, pollen_uid, "merge_requested", True)
     audit_repo.log(session, account.org_uid, account.uid, "request_merge", pollen_uid, {"kind": "op_route"})
     return {"status": "merge_requested"}
+
+
+def resolve_relation_type(
+    session: Session, account: AuthedAccount, pollen_uid: str, kind: str,
+    source_uid: str = "", target_uid: str = "", reason: str = "", note: str = "",
+) -> dict:
+    """Resolve a relation-type think-Pollen: record what kind of relation an existing, untyped
+    link between two memories is. Nothing is added or removed; the edge gets its kind (and, for
+    a directed kind, its direction)."""
+    assert_role(account, "member", "Typing a relation")
+    chore = governance_repo.get_chore(session, account.org_uid, pollen_uid)
+    if chore is None or chore["type"] != "relation_type":
+        raise ValueError("relation-type think-Pollen not found")
+    if chore["status"] not in ("open", "ready"):
+        raise ValueError(f"already handled ('{chore['status']}')")
+    kind = relations.normalize(kind)
+    if not kind:
+        raise ValueError(f"kind is required. Valid: {', '.join(relations.KINDS)}")
+    payload = json.loads(chore["payload"] or "{}")
+    pair = {payload.get("a_uid"), payload.get("b_uid")}
+    if kind in relations.SYMMETRIC and not (source_uid or target_uid):
+        source_uid, target_uid = payload.get("a_uid"), payload.get("b_uid")
+    if {source_uid, target_uid} != pair or source_uid == target_uid:
+        raise ValueError("source and target must be the two memories of this pair "
+                         f"({payload.get('a_uid')} and {payload.get('b_uid')})")
+    if not graph_repo.link(session, account, source_uid, target_uid, "relates", kind, reason):
+        raise ValueError("could not type the relation — one node not visible")
+    result = f"relation typed as '{kind}'"
+    governance_repo.close_chore(session, pollen_uid, "resolved", account.uid, note or result)
+    audit_repo.log(session, account.org_uid, account.uid, "resolve_relation_type", pollen_uid,
+                   {"kind": kind, "source": source_uid, "target": target_uid})
+    return {"status": "resolved", "kind": kind, "source": source_uid, "target": target_uid,
+            "result": result}
 
 
 def resolve_contradiction(

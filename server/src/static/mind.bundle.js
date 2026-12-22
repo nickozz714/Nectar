@@ -85916,6 +85916,11 @@ async function renderChores() {
       buttons = !ready ? wait : `<span class="abtn green" data-contra="compatible" data-uid="${c3.uid}">verenigbaar</span>
         <span class="abtn" data-contra="a" data-uid="${c3.uid}">A is actueel</span>
         <span class="abtn" data-contra="b" data-uid="${c3.uid}">B is actueel</span>`;
+    } else if (v2.route === "relation_type") {
+      buttons = !ready ? wait : `<select data-relkind style="max-width:230px">${(v2.kinds || []).map((k2) => `<option value="${esc(k2.kind)}" data-sym="${k2.symmetric ? 1 : 0}" title="${esc(k2.meaning)}">A ${esc(k2.label)} B</option>`).join("")}</select>
+        <span class="abtn green" data-rel="ab" data-uid="${c3.uid}">vastleggen</span>
+        <span class="abtn" data-rel="ba" data-uid="${c3.uid}" title="dezelfde soort, maar B is de bron">andersom (B \u2192 A)</span>
+        <span class="abtn red" data-res="reject" data-uid="${c3.uid}">\u2715 niet meer vragen</span>`;
     } else if (v2.route === "human") {
       buttons = `<span class="pchip">wacht op menselijke review \u2014 zie de Review-deck</span>`;
     } else if (c3.type === "cognition") {
@@ -85952,6 +85957,18 @@ async function renderChores() {
   )));
   body.querySelectorAll("[data-think]").forEach((b2) => b2.onclick = () => act(() => api("/graph/think/resolve", { method: "POST", body: JSON.stringify({ pollen_uid: b2.dataset.uid, decision: b2.dataset.think, note: "via mind" }) })));
   body.querySelectorAll("[data-merge]").forEach((b2) => b2.onclick = () => act(() => api("/graph/think/request-merge", { method: "POST", body: JSON.stringify({ pollen_uid: b2.dataset.merge }) })));
+  body.querySelectorAll("[data-rel]").forEach((b2) => b2.onclick = () => {
+    const row = b2.closest("[data-refs]");
+    const refs = JSON.parse(row.dataset.refs || "{}");
+    const ab = b2.dataset.rel === "ab";
+    act(() => api("/graph/relation/resolve", { method: "POST", body: JSON.stringify({
+      pollen_uid: b2.dataset.uid,
+      kind: row.querySelector("[data-relkind]").value,
+      source: ab ? refs.a : refs.b,
+      target: ab ? refs.b : refs.a,
+      note: "via mind"
+    }) }));
+  });
   body.querySelectorAll("[data-contra]").forEach((b2) => b2.onclick = () => {
     const refs = JSON.parse(b2.closest("[data-refs]").dataset.refs || "{}");
     const verdict = b2.dataset.contra;
@@ -86174,6 +86191,7 @@ var BEHEER_RENDER = {
       ["topic-summaries", "\u{1F4DD} topic-samenvattingen", "werk per topic de samenvatting bij zodat elk topic toont wat het bevat"],
       ["pagerank-scan", "\u{1F578}\uFE0F pagerank", "herbereken structureel belang: goed-verbonden kennis komt hoger in recall"],
       ["linkpred-scan", "\u{1F517} link-predictie", "stel RELATES-koppelingen voor tussen waarschijnlijk-gerelateerde memories"],
+      ["reltype-scan", "\u{1F9ED} soort relatie", "leg bestaande koppelingen zonder soort als Pollen voor: een agent legt vast wat het verband is"],
       ["contradiction-scan", "\u2696\uFE0F tegenspraak", "vind sterk-gelijkende memories die elkaar tegenspreken; de swarm oordeelt"],
       ["reclassify-sensitivity", "\u{1F510} herclassificeer gevoeligheid", "beoordeel alle memories opnieuw met de huidige classifier"],
       ["train-ranker", "\u{1F39A}\uFE0F ranker trainen", "leer van de 'heeft het geholpen?'-feedback en vervang de handmatige weegfactoren"],
@@ -87927,13 +87945,21 @@ function renderNodePanel(n2, f2) {
   const bloom2 = f2.lifecycle || "captured";
   el("pChips").innerHTML = `<span class="pchip amber" title="kennistype">${esc2(n2.type)}</span>` + (f2.scope ? `<span class="pchip" title="zichtbaarheid: org / team / account">${esc2(f2.scope)}</span>` : "") + (!isTopic ? `<span class="pchip" title="bloom-status: captured \u2192 validated \u2192 mature; deprecated zakt weg" style="color:${BLOOM_C[bloom2]};border-color:${BLOOM_C[bloom2]}55">${esc2(bloom2)}</span>` : "") + (f2.sensitivity === "gevoelig" ? `<span class="pchip" style="color:#ff6a45;border-color:#ff6a4555" title="door de classifier als gevoelig gemarkeerd">\u{1F512} gevoelig</span>` : "") + `<span class="pchip" title="hoe vaak deze kennis is opgehaald">${f2.use_count ?? 0}\xD7 gebruikt</span>` + (f2.pos || f2.neg ? `<span class="pchip" title="memory worth: hielp het echt? (feedback van agents)">\u{1F44D}${f2.pos || 0} \u{1F44E}${f2.neg || 0}</span>` : "");
   const relChips = (arr, label2, tip) => (arr || []).length ? `<div class="sec"><h4 title="${tip}">${label2}</h4>${arr.map((x3) => `<span class="pchip navchip" data-jump="${esc2(x3.uid)}" title="spring naar deze node">${esc2(x3.title)}</span>`).join(" ")}</div>` : "";
+  const relGroups = (arr) => {
+    const groups = /* @__PURE__ */ new Map();
+    (arr || []).forEach((x3) => {
+      const k2 = x3.label || "gerelateerd";
+      groups.set(k2, [...groups.get(k2) || [], x3]);
+    });
+    return [...groups].sort((a3, b2) => (a3[0] === "gerelateerd") - (b2[0] === "gerelateerd")).map(([label2, xs]) => `<div class="sec"><h4 title="kruisverband met andere kennis${label2 === "gerelateerd" ? " (soort nog niet vastgelegd)" : ""}">${esc2(label2)}</h4>${xs.map((x3) => `<span class="pchip navchip" data-jump="${esc2(x3.uid)}" title="${esc2(x3.reason || "spring naar deze node")}">${esc2(x3.title)}</span>`).join(" ")}</div>`).join("");
+  };
   const html = `
     <div class="md">${mdLite(f2.content)}</div>
     ${isTopic && f2.summary ? `<div class="sec"><h4>samenvatting</h4><div style="color:var(--dim)">${esc2(f2.summary)}</div></div>` : ""}
     ${f2.superseded_by ? `<div class="sec"><span class="pchip navchip" style="color:#ff6a45;border-color:#ff6a4555" data-jump="${esc2(f2.superseded_by)}">\u2933 vervangen \u2014 toon nieuwste</span></div>` : ""}
     ${relChips(f2.parents, "valt onder", "de topics/nodes waar dit onder hangt")}
     ${relChips(f2.children, "bevat", "wat hieronder hangt")}
-    ${relChips(f2.related, "gerelateerd", "vrije kruisverbanden (RELATES)")}
+    ${relGroups(f2.related)}
     ${(f2.files || []).map((x3) => `<div class="sec"><h4>\u{1F4C4} ${esc2(x3.path)}</h4><div style="white-space:pre-wrap;color:var(--dim);max-height:140px;overflow-y:auto">${esc2(x3.content)}</div></div>`).join("")}
     ${!isTopic ? `<div class="sec"><h4 title="tags tellen mee in zoeken en ranking">tags</h4>
       <input type="text" id="pTags" style="width:100%" value="${esc2((f2.tags || []).join(", "))}" placeholder="komma-gescheiden">
