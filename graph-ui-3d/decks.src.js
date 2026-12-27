@@ -624,8 +624,8 @@ const BEHEER_RENDER = {
       box.innerHTML = tks.map((t, i) => `<div style="display:flex;gap:8px;align-items:center;margin:3px 0 3px 20px;color:var(--dim)">
         <span style="flex:1">${esc(t.label || "(zonder label)")} · verloopt ${fmtD(t.expires_at)}${t.revoked ? " · <b>ingetrokken</b>" : ""}</span>
         ${t.revoked ? "" : `${roleSelect(`trole-${b.dataset.toks}-${i}`, t.role, { inherit: true })}
-          <span class="abtn" data-trole="${esc(t.token_hash)}" data-trole-sel="trole-${b.dataset.toks}-${i}">rol</span>
-          <span class="abtn" data-rot="${esc(t.token_hash)}">rotate</span><span class="abtn red" data-rev="${esc(t.token_hash)}">intrekken</span>`}
+          <span class="abtn" data-trole="${esc(t.hash)}" data-trole-sel="trole-${b.dataset.toks}-${i}">rol</span>
+          <span class="abtn" data-rot="${esc(t.hash)}">rotate</span><span class="abtn red" data-rev="${esc(t.hash)}">intrekken</span>`}
         <span class="ok" id="troleOut-${b.dataset.toks}-${i}"></span></div>`).join("")
         || `<div class="empty" style="margin-left:20px">geen tokens</div>`;
       box.querySelectorAll("[data-trole]").forEach(x => x.onclick = async () => {
