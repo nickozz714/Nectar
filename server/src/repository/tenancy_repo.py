@@ -257,7 +257,7 @@ def list_tokens(session: Session, account_uid: str) -> list[dict]:
     result = session.run(
         """
         MATCH (:Account {uid: $account_uid})-[:HAS_TOKEN]->(t:Token)
-        RETURN t.hash AS hash, t.label AS label, t.revoked AS revoked,
+        RETURN t.hash AS hash, t.label AS label, t.role AS role, t.revoked AS revoked,
                t.created AS created, t.expires_at AS expires_at, t.last_used AS last_used,
                (t.revoked = false AND (t.expires_at IS NULL OR t.expires_at > timestamp())) AS active
         ORDER BY t.created DESC

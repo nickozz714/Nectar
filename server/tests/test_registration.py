@@ -124,3 +124,29 @@ def test_org_admin_creates_account_via_manage_no_admin_token(client):
     mh = {"Authorization": f"Bearer {member['token']}"}
     assert client.post("/manage/accounts", headers=mh,
                        json={"name": "X", "role": "member"}).status_code == 403
+
+
+def test_token_list_carries_what_the_gui_reads(client):
+    """Beheer > toegang bouwt /manage/tokens/<hash>/role|rotate|revoke uit deze lijst.
+    De GUI las `token_hash`, de lijst geeft `hash`: het adres werd /manage/tokens//role
+    en elke knop gaf 404. De lijst geeft nu ook de rol van het token zelf."""
+    admin = client.post("/register", json={"name": "Alice"}).json()
+    ah = {"Authorization": f"Bearer {admin['token']}"}
+    inv = client.post("/manage/invites", headers=ah, json={"role": "member"}).json()
+    client.post("/register", json={"name": "Mila", "invite_code": inv["code"]})
+    mila = next(a for a in client.get("/manage/accounts", headers=ah).json() if a["name"] == "Mila")
+    url = f"/manage/accounts/{mila['uid']}/tokens"
+
+    token = client.get(url, headers=ah).json()[0]
+    assert token["hash"] and "role" in token
+
+    assert client.post(f"/manage/tokens/{token['hash']}/role", headers=ah,
+                       json={"role": "maintainer"}).status_code == 200
+    assert client.get(url, headers=ah).json()[0]["role"] == "maintainer"
+    assert client.post(f"/manage/tokens/{token['hash']}/revoke", headers=ah).status_code == 200
+    assert client.get(url, headers=ah).json()[0]["revoked"] is True
+
+    # de GUI moet het veld lezen dat de lijst werkelijk geeft
+    bundle = client.get("/ui/mind.bundle.js").text
+    assert "token_hash" not in bundle
+    assert 'data-rev="${esc(t2.hash)}"' in bundle or 'data-rev="${esc(t.hash)}"' in bundle

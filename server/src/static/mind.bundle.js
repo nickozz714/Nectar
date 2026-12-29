@@ -86375,8 +86375,8 @@ var BEHEER_RENDER = {
       box.innerHTML = tks.map((t2, i2) => `<div style="display:flex;gap:8px;align-items:center;margin:3px 0 3px 20px;color:var(--dim)">
         <span style="flex:1">${esc(t2.label || "(zonder label)")} \xB7 verloopt ${fmtD(t2.expires_at)}${t2.revoked ? " \xB7 <b>ingetrokken</b>" : ""}</span>
         ${t2.revoked ? "" : `${roleSelect(`trole-${b2.dataset.toks}-${i2}`, t2.role, { inherit: true })}
-          <span class="abtn" data-trole="${esc(t2.token_hash)}" data-trole-sel="trole-${b2.dataset.toks}-${i2}">rol</span>
-          <span class="abtn" data-rot="${esc(t2.token_hash)}">rotate</span><span class="abtn red" data-rev="${esc(t2.token_hash)}">intrekken</span>`}
+          <span class="abtn" data-trole="${esc(t2.hash)}" data-trole-sel="trole-${b2.dataset.toks}-${i2}">rol</span>
+          <span class="abtn" data-rot="${esc(t2.hash)}">rotate</span><span class="abtn red" data-rev="${esc(t2.hash)}">intrekken</span>`}
         <span class="ok" id="troleOut-${b2.dataset.toks}-${i2}"></span></div>`).join("") || `<div class="empty" style="margin-left:20px">geen tokens</div>`;
       box.querySelectorAll("[data-trole]").forEach((x3) => x3.onclick = async () => {
         const sel = box.querySelector(`#${x3.dataset.troleSel}`);
